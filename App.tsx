@@ -1255,7 +1255,12 @@ const App: React.FC = () => {
                             {/* Database Response Sensor Pill */}
                             <button
                                 type="button"
-                                onClick={checkDbHealth}
+                                onClick={() => {
+                                    checkDbHealth();
+                                    if (!dbHealth.connected && dbHealth.error) {
+                                        alert(`تفاصيل حالة الاتصال:\n${dbHealth.error}`);
+                                    }
+                                }}
                                 className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border shadow-xs transition-all cursor-pointer ${
                                     dbHealth.checking
                                         ? 'bg-slate-50 text-slate-600 border-slate-200'

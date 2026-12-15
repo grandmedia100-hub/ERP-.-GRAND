@@ -222,6 +222,20 @@ class ApiService {
         if (isSupabaseDirectConfigured()) {
             return await checkSupabaseDirectHealth();
         }
+        if (typeof window !== 'undefined' && window.location.protocol === 'https:' && !localStorage.getItem('serverUrl')) {
+            return {
+                status: 'ERROR',
+                connected: false,
+                database: 'offline',
+                databaseLabel: 'Supabase غير مفعّل في هذا البناء',
+                latencyMs: null,
+                rlsStatus: 'unknown',
+                totalCloudRecords: 0,
+                tableCounts: {},
+                timestamp: new Date().toISOString(),
+                error: 'متغيرات VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY غير مدمجة في بناء Vercel. تأكد من تفعيلها لبيئة Production وعمل Redeploy، أو أدخلها في الإعدادات ← إعدادات الخادم.'
+            };
+        }
         const base = this.baseUrl || getApiBaseUrl();
         const response = await fetch(`${base}/api/health`);
         return await response.json();

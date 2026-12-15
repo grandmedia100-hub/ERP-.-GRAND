@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import apiService from '../services/api.ts';
+import { getSupabaseConfig } from '../services/supabaseClient.ts';
 
 interface ConnectionSettingsProps {
     isOpen: boolean;
@@ -11,12 +12,21 @@ const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({ isOpen, onClose
     const [serverUrl, setServerUrl] = useState(
         localStorage.getItem('serverUrl') || defaultAutoUrl
     );
+    const [supabaseUrl, setSupabaseUrl] = useState(
+        getSupabaseConfig().url || 'https://exzcorfrrskukyhmkjkk.supabase.co'
+    );
+    const [supabaseAnonKey, setSupabaseAnonKey] = useState(
+        getSupabaseConfig().anonKey || ''
+    );
     const [status, setStatus] = useState('');
     const [isLoading, setIsLoading] = useState(false);
 
     useEffect(() => {
         if (isOpen) {
             setServerUrl(localStorage.getItem('serverUrl') || `http://${window.location.hostname || 'localhost'}:4000`);
+            const cfg = getSupabaseConfig();
+            setSupabaseUrl(cfg.url || 'https://exzcorfrrskukyhmkjkk.supabase.co');
+            setSupabaseAnonKey(cfg.anonKey || '');
             setStatus('');
         }
     }, [isOpen]);
@@ -25,20 +35,36 @@ const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({ isOpen, onClose
         setIsLoading(true);
         setStatus('');
         try {
-            apiService.setServerUrl(serverUrl);
+            if (supabaseUrl.trim() && supabaseAnonKey.trim()) {
+                localStorage.setItem('supabaseUrl', supabaseUrl.trim().replace(/\/+$/, ''));
+                localStorage.setItem('supabaseAnonKey', supabaseAnonKey.trim());
+            } else {
+                apiService.setServerUrl(serverUrl);
+            }
             const result = await apiService.checkHealth();
-            setStatus(`✅ ${result.message || 'الخادم يعمل بنجاح'}`);
-            localStorage.setItem('serverUrl', serverUrl);
-        } catch (error) {
-            setStatus('❌ فشل الاتصال بالخادم - تأكد من تشغيل الخادم وعنوان IP صحيح');
+            if (result?.connected) {
+                setStatus(`✅ متصل بنجاح (${result.databaseLabel || result.database}) - ${result.latencyMs ?? 0} ms • ${result.totalCloudRecords ?? 0} سجل`);
+                window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+            } else {
+                setStatus(`❌ ${result?.error || 'تعذر الاتصال بقاعدة البيانات'}`);
+            }
+        } catch (error: any) {
+            setStatus(`❌ فشل الاتصال: ${error?.message || 'تأكد من تشغيل الخادم أو مفاتيح Supabase'}`);
         } finally {
             setIsLoading(false);
         }
     };
 
     const handleSave = () => {
-        apiService.setServerUrl(serverUrl);
-        localStorage.setItem('serverUrl', serverUrl);
+        if (supabaseUrl.trim() && supabaseAnonKey.trim()) {
+            localStorage.setItem('supabaseUrl', supabaseUrl.trim().replace(/\/+$/, ''));
+            localStorage.setItem('supabaseAnonKey', supabaseAnonKey.trim());
+        } else {
+            localStorage.removeItem('supabaseUrl');
+            localStorage.removeItem('supabaseAnonKey');
+            apiService.setServerUrl(serverUrl);
+        }
+        window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
         setStatus('✅ تم حفظ الإعدادات بنجاح');
         setTimeout(() => {
             onClose();
@@ -63,9 +89,35 @@ const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({ isOpen, onClose
                 </div>
 
                 <div className="space-y-4">
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-2">
+                        <div className="text-xs font-bold text-emerald-900">☁️ الربط السحابي المباشر (Supabase / Vercel)</div>
+                        <div>
+                            <label className="block text-[11px] font-medium text-emerald-800 mb-1">Supabase Project URL</label>
+                            <input
+                                type="text"
+                                value={supabaseUrl}
+                                onChange={(e) => setSupabaseUrl(e.target.value)}
+                                placeholder="https://exzcorfrrskukyhmkjkk.supabase.co"
+                                className="w-full px-3 py-2 text-xs border border-emerald-300 rounded-lg bg-white"
+                                dir="ltr"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-[11px] font-medium text-emerald-800 mb-1">Supabase Anon Key (اختياري إذا كان مضافاً في Vercel)</label>
+                            <input
+                                type="password"
+                                value={supabaseAnonKey}
+                                onChange={(e) => setSupabaseAnonKey(e.target.value)}
+                                placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                                className="w-full px-3 py-2 text-xs border border-emerald-300 rounded-lg bg-white"
+                                dir="ltr"
+                            />
+                        </div>
+                    </div>
+
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">
-                            عنوان الخادم (Server URL)
+                            أو عنوان الخادم المحلي (Local Server URL)
                         </label>
                         <input
                             type="text"
