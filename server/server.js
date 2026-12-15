@@ -681,12 +681,26 @@ app.post("/api/migration/upload-local", async (req, res) => {
         const { tables = {}, kvStore = {}, branches } = req.body || {};
         let uploadedRows = 0;
         let uploadedKvKeys = 0;
+        let renamedCollisions = 0;
 
         for (const [tableName, rows] of Object.entries(tables)) {
             if (!ALLOWED_TABLES.includes(tableName) || !Array.isArray(rows)) continue;
-            for (const row of rows) {
-                if (!row || !row.id) continue;
+            for (const rawRow of rows) {
+                if (!rawRow || !rawRow.id) continue;
+                const row = { ...rawRow };
                 if (usePostgres && pgDb) {
+                    const existing = await pgDb.getById(tableName, row.id);
+                    if (existing) {
+                        const isDifferentEntity =
+                            (existing.name && row.name && existing.name !== row.name) ||
+                            (existing.customerName && row.customerName && existing.customerName !== row.customerName) ||
+                            (existing.supplierName && row.supplierName && existing.supplierName !== row.supplierName) ||
+                            (existing.total !== undefined && row.total !== undefined && Number(existing.total) !== Number(row.total) && existing.date !== row.date);
+                        if (isDifferentEntity && tableName !== "accounts" && tableName !== "users") {
+                            row.id = `${row.id}-DEV-${Date.now().toString().slice(-4)}-${Math.random().toString(36).substring(2, 5)}`;
+                            renamedCollisions++;
+                        }
+                    }
                     await pgDb.upsertRow(tableName, row);
                 } else {
                     const cols = getTableColumns(tableName);
@@ -703,7 +717,16 @@ app.post("/api/migration/upload-local", async (req, res) => {
         for (const [kvKey, kvVal] of Object.entries(kvStore)) {
             if (!kvKey) continue;
             if (usePostgres && pgDb) {
-                await pgDb.setKv(kvKey, kvVal);
+                let valueToSave = kvVal;
+                if (Array.isArray(kvVal)) {
+                    const existingArr = await pgDb.getKv(kvKey);
+                    if (Array.isArray(existingArr) && existingArr.length > 0) {
+                        const mergedMap = new Map(existingArr.map((x) => [x?.id || JSON.stringify(x), x]));
+                        kvVal.forEach((x) => mergedMap.set(x?.id || JSON.stringify(x), x));
+                        valueToSave = Array.from(mergedMap.values());
+                    }
+                }
+                await pgDb.setKv(kvKey, valueToSave);
             } else {
                 const valueStr = JSON.stringify(kvVal);
                 await new Promise((resolve, reject) => {
@@ -732,7 +755,8 @@ app.post("/api/migration/upload-local", async (req, res) => {
             success: true,
             database: usePostgres ? "supabase" : "sqlite",
             uploadedRows,
-            uploadedKvKeys
+            uploadedKvKeys,
+            renamedCollisions
         });
     } catch (err) {
         console.error("خطأ أثناء رفع البيانات المحلية:", err);

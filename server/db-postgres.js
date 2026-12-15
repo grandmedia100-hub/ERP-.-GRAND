@@ -126,21 +126,43 @@ class PostgresAdapter {
         const start = Date.now();
         try {
             await this.pool.query("SELECT 1");
+            const checkTables = ["products", "customers", "suppliers", "quotations", "sales_invoices", "purchase_invoices", "accounts", "journal_entries"];
+            const tableCounts = {};
+            let totalCloudRecords = 0;
+
+            for (const tbl of checkTables) {
+                const countRes = await this.pool.query(`SELECT COUNT(*)::int AS c FROM ${quoteIdent(tbl)}`);
+                const c = countRes.rows?.[0]?.c || 0;
+                tableCounts[tbl] = c;
+                totalCloudRecords += c;
+            }
+
+            const polRes = await this.pool.query(`SELECT COUNT(*)::int AS c FROM pg_policies WHERE schemaname = 'public'`);
+            const policyCount = polRes.rows?.[0]?.c || 0;
+
             return {
                 status: "OK",
                 connected: true,
                 database: "supabase",
                 databaseLabel: "Supabase Cloud (PostgreSQL)",
                 latencyMs: Date.now() - start,
+                rlsStatus: policyCount >= 16 ? "ok" : "warning",
+                policyCount,
+                totalCloudRecords,
+                tableCounts,
                 timestamp: new Date().toISOString()
             };
         } catch (err) {
+            const isPerm = err.code === "42501" || /permission|policy|rls/i.test(err.message || "");
             return {
-                status: "ERROR",
+                status: isPerm ? "PERMISSION_ERROR" : "ERROR",
                 connected: false,
                 database: "supabase",
                 databaseLabel: "Supabase Cloud (PostgreSQL)",
                 latencyMs: Date.now() - start,
+                rlsStatus: isPerm ? "denied" : "unknown",
+                totalCloudRecords: 0,
+                tableCounts: {},
                 error: err.message,
                 timestamp: new Date().toISOString()
             };

@@ -1,34 +1,199 @@
 // API Service Layer for MediaHive ERP
-// This module handles all communication with the backend server
+// Supports both Direct Supabase Mode (Vercel / Remote Browsers) and Express Backend Mode (Local / LAN Server)
+import {
+    getSupabaseClient,
+    isSupabaseDirectConfigured,
+    checkSupabaseDirectHealth,
+    BRANCH_SCOPED_TABLES
+} from './supabaseClient.ts';
 
 const getApiBaseUrl = () => {
-    const savedUrl = localStorage.getItem('serverUrl');
-    if (savedUrl) return savedUrl;
-    
     const hostname = window.location.hostname || 'localhost';
+    const isRemoteHost = hostname !== 'localhost' && hostname !== '127.0.0.1';
+    const savedUrl = localStorage.getItem('serverUrl');
+
+    if (savedUrl) {
+        const isSavedLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(savedUrl.trim());
+        if (!(isRemoteHost && isSavedLocalhost)) {
+            return savedUrl.replace(/\/+$/, '');
+        }
+    }
+
     return `http://${hostname}:4000`;
 };
 
-const API_BASE_URL = getApiBaseUrl();
+const TABLE_KNOWN_FIELDS: Record<string, string[]> = {
+    products: ['id', 'name', 'category', 'unit', 'costPrice', 'salePrice', 'quantity', 'minQuantity', 'lowStockThreshold', 'productType', 'barcode', 'branchId', 'sku', 'warehouseId', 'warehouseName', 'customerId', 'customerName', 'operationsTemplate', 'paperSpecs', 'defaultOrderQuantity', 'prepressDetails'],
+    customers: ['id', 'name', 'phone', 'address', 'openingBalance', 'creditLimit', 'creditPeriodDays', 'isCreditLocked', 'taxNumber', 'companyName', 'branchId'],
+    suppliers: ['id', 'name', 'phone', 'address', 'openingBalance', 'taxNumber', 'companyName', 'branchId'],
+    sales_invoices: ['id', 'customerId', 'customerName', 'companyName', 'date', 'paymentMethod', 'subTotal', 'discountValue', 'discountType', 'taxRate', 'taxAmount', 'total', 'invoiceType', 'status', 'notes', 'items', 'paymentSchedule', 'isIntercompany', 'targetBranchId', 'branchId'],
+    purchase_invoices: ['id', 'supplierId', 'supplierName', 'companyName', 'date', 'paymentMethod', 'treasuryAccount', 'subTotal', 'discountValue', 'discountType', 'taxRate', 'taxAmount', 'total', 'invoiceType', 'status', 'notes', 'items', 'isIntercompany', 'sourceBranchId', 'branchId'],
+    customer_payments: ['id', 'customerId', 'customerName', 'amount', 'date', 'treasuryAccount', 'notes', 'status', 'isExpense', 'expenseCategory', 'branchId', 'fee', 'isIntercompany', 'targetBranchId', 'targetBranchName', 'sourceBranchId', 'sourceBranchName', 'targetCustomerId', 'targetCustomerName', 'mirrorPaymentId', 'receivedByOtherBranch'],
+    supplier_payments: ['id', 'supplierId', 'supplierName', 'amount', 'date', 'treasuryAccount', 'paymentMethod', 'referenceId', 'notes', 'status', 'isExpense', 'expenseCategory', 'branchId', 'fee', 'isIntercompany', 'targetBranchId', 'targetBranchName', 'sourceBranchId', 'sourceBranchName', 'targetSupplierId', 'targetSupplierName', 'mirrorPaymentId', 'paidByOtherBranch'],
+    treasury_transfers: ['id', 'date', 'fromAccount', 'toAccount', 'amount', 'fee', 'notes', 'status', 'branchId', 'isIntercompany', 'fromBranchId', 'fromBranchName', 'toBranchId', 'toBranchName', 'sourceBranchName', 'mirrorTransferId'],
+    expenses: ['id', 'voucherNumber', 'category', 'description', 'amount', 'date', 'status', 'branchId'],
+    journal_entries: ['id', 'date', 'description', 'referenceType', 'referenceId', 'lines', 'type', 'status', 'createdAt', 'branchId'],
+    users: ['id', 'username', 'password', 'fullName', 'role', 'permissions'],
+    logs: ['id', 'userId', 'userName', 'action', 'details', 'timestamp'],
+    quotations: ['id', 'customerId', 'customerName', 'companyName', 'date', 'validUntil', 'expirationDate', 'total', 'status', 'notes', 'notesDetails', 'items', 'deliveryDuration', 'delegateName', 'showTotalInPrint', 'version', 'originalQuotationId', 'createdAt', 'updatedAt', 'branchId'],
+    partners: ['id', 'name', 'sharePercentage', 'openingBalance', 'branchId'],
+    partner_transactions: ['id', 'partnerId', 'partnerName', 'type', 'amount', 'date', 'description', 'status', 'branchId'],
+    accounts: ['id', 'code', 'name', 'type', 'statementType', 'isGroup', 'parentId', 'isSystem', 'linkedWarehouseId', 'branchId']
+};
+
+function sanitizeRowForSupabase(table: string, row: any) {
+    const allowed = TABLE_KNOWN_FIELDS[table];
+    if (!allowed) return row;
+    const clean: Record<string, any> = {};
+    for (const key of allowed) {
+        if (row[key] !== undefined) {
+            clean[key] = row[key];
+        }
+    }
+    if (BRANCH_SCOPED_TABLES.has(table) && !clean.branchId) {
+        clean.branchId = 'main';
+    }
+    return clean;
+}
 
 class ApiService {
-    baseUrl?: string;
-    headers?: any;
-    requestConfig?: any;
+    baseUrl: string;
 
     constructor() {
-        this.baseUrl = API_BASE_URL;
+        this.baseUrl = getApiBaseUrl();
     }
 
-    // Set custom server URL
     setServerUrl(url: string) {
-        this.baseUrl = url;
-        localStorage.setItem('serverUrl', url);
+        const clean = (url || '').trim().replace(/\/+$/, '');
+        this.baseUrl = clean;
+        if (clean) localStorage.setItem('serverUrl', clean);
     }
 
-    // Helper method for fetch requests
+    isDirectCloudMode(): boolean {
+        return isSupabaseDirectConfigured();
+    }
+
+    private async handleDirectSupabaseRequest(endpoint: string, options: any = {}): Promise<any> {
+        const client = getSupabaseClient();
+        if (!client) throw new Error('Supabase client is not configured');
+
+        const method = (options.method || 'GET').toUpperCase();
+        const body = options.body ? (typeof options.body === 'string' ? JSON.parse(options.body) : options.body) : undefined;
+        const [pathPart, queryPart] = endpoint.split('?');
+        const params = new URLSearchParams(queryPart || '');
+        const branch = params.get('branch');
+
+        if (pathPart === '/api/health') {
+            return await checkSupabaseDirectHealth();
+        }
+
+        if (pathPart.startsWith('/api/kv/')) {
+            const key = decodeURIComponent(pathPart.slice('/api/kv/'.length));
+            if (method === 'GET') {
+                const { data, error } = await client.from('kv_store').select('value').eq('key', key).maybeSingle();
+                if (error) throw new Error(error.message);
+                return data?.value ?? [];
+            }
+            if (method === 'POST') {
+                const { error } = await client.from('kv_store').upsert({ key, value: body, updatedAt: new Date().toISOString() }, { onConflict: 'key' });
+                if (error) throw new Error(error.message);
+                return { success: true };
+            }
+        }
+
+        if (pathPart === '/api/kv-all') {
+            const { data, error } = await client.from('kv_store').select('key, value');
+            if (error) throw new Error(error.message);
+            const result: Record<string, any> = {};
+            (data || []).forEach((r: any) => { result[r.key] = r.value; });
+            return result;
+        }
+
+        if (pathPart === '/api/sync' || pathPart === '/api/backup/full-export') {
+            const allTables: Record<string, any[]> = {};
+            const tableNames = Object.keys(TABLE_KNOWN_FIELDS);
+            for (const tbl of tableNames) {
+                let q = client.from(tbl).select('*');
+                if (pathPart === '/api/sync' && branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(tbl)) {
+                    if (branch === 'main') {
+                        q = q.or('branchId.eq.main,branchId.is.null');
+                    } else {
+                        q = q.eq('branchId', branch);
+                    }
+                }
+                const { data, error } = await q;
+                allTables[tbl] = error ? [] : (data || []);
+            }
+            if (pathPart === '/api/sync') return allTables;
+            const kvData = await this.handleDirectSupabaseRequest('/api/kv-all', { method: 'GET' });
+            return {
+                meta: { exportedAt: new Date().toISOString(), version: 2, format: 'full-export', database: 'supabase' },
+                tables: allTables,
+                kvStore: kvData
+            };
+        }
+
+        if (pathPart === '/api/clearAll' && method === 'POST') {
+            for (const tbl of [...Object.keys(TABLE_KNOWN_FIELDS), 'kv_store']) {
+                const pk = tbl === 'kv_store' ? 'key' : 'id';
+                await client.from(tbl).delete().neq(pk, '__never_match__');
+            }
+            return { success: true };
+        }
+
+        // Generic /api/:table or /api/:table/:id
+        const parts = pathPart.replace(/^\/api\//, '').split('/');
+        const table = parts[0];
+        const rowId = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+
+        if (!TABLE_KNOWN_FIELDS[table]) {
+            throw new Error(`Unsupported direct Supabase endpoint: ${endpoint}`);
+        }
+
+        if (method === 'GET') {
+            let q = client.from(table).select('*');
+            if (branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(table)) {
+                if (branch === 'main') {
+                    q = q.or('branchId.eq.main,branchId.is.null');
+                } else {
+                    q = q.eq('branchId', branch);
+                }
+            }
+            const { data, error } = await q;
+            if (error) throw new Error(error.message);
+            return data || [];
+        }
+
+        if (method === 'POST') {
+            const payload = sanitizeRowForSupabase(table, { ...body, ...(branch && !body?.branchId ? { branchId: branch } : {}) });
+            const { error } = await client.from(table).upsert(payload, { onConflict: 'id' });
+            if (error) throw new Error(error.message);
+            return { success: true, id: payload.id };
+        }
+
+        if (method === 'PUT') {
+            const payload = sanitizeRowForSupabase(table, { ...body, id: body?.id || rowId, ...(branch && !body?.branchId ? { branchId: branch } : {}) });
+            const { error } = await client.from(table).upsert(payload, { onConflict: 'id' });
+            if (error) throw new Error(error.message);
+            return { success: true, id: payload.id };
+        }
+
+        if (method === 'DELETE' && rowId) {
+            const { error } = await client.from(table).delete().eq('id', rowId);
+            if (error) throw new Error(error.message);
+            return { success: true };
+        }
+
+        throw new Error(`Unsupported method ${method} for ${endpoint}`);
+    }
+
     async request(endpoint: string, options: any = {}) {
-        const url = `${this.baseUrl}${endpoint}`;
+        if (isSupabaseDirectConfigured()) {
+            return await this.handleDirectSupabaseRequest(endpoint, options);
+        }
+
+        const base = this.baseUrl || getApiBaseUrl();
+        const url = `${base}${endpoint}`;
         const config = {
             headers: {
                 'Content-Type': 'application/json',
@@ -39,27 +204,33 @@ class ApiService {
 
         try {
             const response = await fetch(url, config);
+            const data = await response.json().catch(() => ({}));
             if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+                const err: any = new Error(data?.error || `HTTP error! status: ${response.status}`);
+                err.payload = data;
+                err.status = response.status;
+                throw err;
             }
-            return await response.json();
+            return data;
         } catch (error) {
             console.error('API Error:', error);
             throw error;
         }
     }
 
-    // Health check
     async checkHealth() {
-        return this.request('/api/health');
+        if (isSupabaseDirectConfigured()) {
+            return await checkSupabaseDirectHealth();
+        }
+        const base = this.baseUrl || getApiBaseUrl();
+        const response = await fetch(`${base}/api/health`);
+        return await response.json();
     }
 
-    // Fetch all data from server
     async syncGet() {
         return this.request('/api/sync');
     }
 
-    // Save data to server
     async syncPost(data: any) {
         return this.request('/api/sync', {
             method: 'POST',
@@ -67,83 +238,51 @@ class ApiService {
         });
     }
 
-    // Specialized methods for each data type
-    async getProducts() {
-        const data = await this.syncGet();
-        return data.products || [];
+    // Batch/record-level idempotent upsert for safe migration
+    async upsertRecordSafe(table: string, row: any): Promise<{ ok: boolean; error?: string; id?: string }> {
+        try {
+            const clean = sanitizeRowForSupabase(table, row);
+            if (!clean.id) {
+                return { ok: false, error: 'السجل لا يحتوي على معرف فريد (id)' };
+            }
+            const res = await this.request(`/api/${table}`, {
+                method: 'POST',
+                body: JSON.stringify(clean)
+            });
+            return { ok: true, id: res?.id || clean.id };
+        } catch (err: any) {
+            return { ok: false, error: err?.message || 'خطأ غير معروف' };
+        }
     }
 
-    async getCustomers() {
-        const data = await this.syncGet();
-        return data.customers || [];
+    async upsertKvSafe(kvKey: string, value: any): Promise<{ ok: boolean; error?: string }> {
+        try {
+            await this.request(`/api/kv/${encodeURIComponent(kvKey)}`, {
+                method: 'POST',
+                body: JSON.stringify(value)
+            });
+            return { ok: true };
+        } catch (err: any) {
+            return { ok: false, error: err?.message || 'خطأ غير معروف' };
+        }
     }
 
-    async getSuppliers() {
-        const data = await this.syncGet();
-        return data.suppliers || [];
-    }
-
-    async getSalesInvoices() {
-        const data = await this.syncGet();
-        return data.sales_invoices || [];
-    }
-
-    async getPurchaseInvoices() {
-        const data = await this.syncGet();
-        return data.purchase_invoices || [];
-    }
-
-    async getCustomerPayments() {
-        const data = await this.syncGet();
-        return data.customer_payments || [];
-    }
-
-    async getSupplierPayments() {
-        const data = await this.syncGet();
-        return data.supplier_payments || [];
-    }
-
-    async getExpenses() {
-        const data = await this.syncGet();
-        return data.expenses || [];
-    }
-
-    async getJournalEntries() {
-        const data = await this.syncGet();
-        return data.journal_entries || [];
-    }
-
-    async getUsers() {
-        const data = await this.syncGet();
-        return data.users || [];
-    }
-
-    async getLogs() {
-        const data = await this.syncGet();
-        return data.logs || [];
-    }
-
-    async getQuotations() {
-        const data = await this.syncGet();
-        return data.quotations || [];
-    }
-
-    async getPartners() {
-        const data = await this.syncGet();
-        return data.partners || [];
-    }
-
-    async getPartnerTransactions() {
-        const data = await this.syncGet();
-        return data.partner_transactions || [];
-    }
-
-    async getAccounts() {
-        const data = await this.syncGet();
-        return data.accounts || [];
-    }
+    async getProducts() { return (await this.syncGet()).products || []; }
+    async getCustomers() { return (await this.syncGet()).customers || []; }
+    async getSuppliers() { return (await this.syncGet()).suppliers || []; }
+    async getSalesInvoices() { return (await this.syncGet()).sales_invoices || []; }
+    async getPurchaseInvoices() { return (await this.syncGet()).purchase_invoices || []; }
+    async getCustomerPayments() { return (await this.syncGet()).customer_payments || []; }
+    async getSupplierPayments() { return (await this.syncGet()).supplier_payments || []; }
+    async getExpenses() { return (await this.syncGet()).expenses || []; }
+    async getJournalEntries() { return (await this.syncGet()).journal_entries || []; }
+    async getUsers() { return (await this.syncGet()).users || []; }
+    async getLogs() { return (await this.syncGet()).logs || []; }
+    async getQuotations() { return (await this.syncGet()).quotations || []; }
+    async getPartners() { return (await this.syncGet()).partners || []; }
+    async getPartnerTransactions() { return (await this.syncGet()).partner_transactions || []; }
+    async getAccounts() { return (await this.syncGet()).accounts || []; }
 }
 
-// Export singleton instance
 export const apiService = new ApiService();
 export default apiService;

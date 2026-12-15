@@ -7,16 +7,19 @@ interface ConnectionSettingsProps {
 }
 
 const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({ isOpen, onClose }) => {
+    const defaultAutoUrl = `http://${window.location.hostname || 'localhost'}:4000`;
     const [serverUrl, setServerUrl] = useState(
-        localStorage.getItem('serverUrl') || 'http://localhost:4000'
+        localStorage.getItem('serverUrl') || defaultAutoUrl
     );
     const [status, setStatus] = useState('');
     const [isLoading, setIsLoading] = useState(false);
 
     useEffect(() => {
-        // Update apiService URL when loaded
-        apiService.setServerUrl(serverUrl);
-    }, []);
+        if (isOpen) {
+            setServerUrl(localStorage.getItem('serverUrl') || `http://${window.location.hostname || 'localhost'}:4000`);
+            setStatus('');
+        }
+    }, [isOpen]);
 
     const handleTest = async () => {
         setIsLoading(true);
@@ -100,6 +103,20 @@ const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({ isOpen, onClose
                             className="flex-1 bg-green-500 hover:bg-green-600 text-white px-4 py-3 rounded-lg font-medium transition-colors"
                         >
                             💾 حفظ
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                localStorage.removeItem('serverUrl');
+                                const autoUrl = `http://${window.location.hostname || 'localhost'}:4000`;
+                                setServerUrl(autoUrl);
+                                apiService.baseUrl = autoUrl;
+                                setStatus(`✅ تم التفعيل التلقائي: ${autoUrl}`);
+                            }}
+                            className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-3 rounded-lg font-medium transition-colors text-xs"
+                            title="مسح العنوان اليدوي والاعتماد على الاكتشاف التلقائي"
+                        >
+                            تلقائي
                         </button>
                     </div>
                 </div>

@@ -37,6 +37,9 @@ import { showNotification } from './services/notificationService.ts';
 // Data Imports
 import * as initialData from './data.ts';
 import apiService from './services/api.ts';
+import { subscribeToSupabaseRealtime } from './services/supabaseClient.ts';
+import { scanBrowserLocalData, LocalScanResult } from './utils/localDataScanner.ts';
+import LocalDataMigrationModal from './components/LocalDataMigrationModal.tsx';
 import { PAGE_TITLES, getPageUrl, getInitialPageFromUrl } from './utils/navigation.ts';
 
 // --- Utility Hooks (Outside Component) ---
@@ -107,8 +110,29 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
         const fetchServer = () => {
             const branchQuery = branchId ? `?branch=${encodeURIComponent(branchId)}` : '';
             apiService.request('/api/' + tableName + branchQuery).then((serverData) => {
-                if (!isSubscribed) return;
-                const localStr = JSON.stringify(dataRef.current);
+                if (!isSubscribed || !Array.isArray(serverData)) return;
+                const localArr = Array.isArray(dataRef.current) ? dataRef.current : [];
+
+                // Preserve any local-only records in backup_local_ before syncing from cloud
+                if (localArr.length > 0) {
+                    const serverIds = new Set(serverData.map((i: any) => i && i.id));
+                    const localOnly = localArr.filter((i: any) => i && i.id && !serverIds.has(i.id));
+                    if (localOnly.length > 0) {
+                        try {
+                            const existingBackupRaw = window.localStorage.getItem('backup_local_' + key);
+                            const existingBackup = existingBackupRaw ? JSON.parse(existingBackupRaw) : [];
+                            const mergedMap = new Map((Array.isArray(existingBackup) ? existingBackup : []).map((x: any) => [x.id, x]));
+                            localOnly.forEach((x: any) => mergedMap.set(x.id, x));
+                            window.localStorage.setItem('backup_local_' + key, JSON.stringify(Array.from(mergedMap.values())));
+                        } catch {}
+                    }
+                    // Do not wipe non-empty local data when server table is empty
+                    if (serverData.length === 0) {
+                        return;
+                    }
+                }
+
+                const localStr = JSON.stringify(localArr);
                 const serverStr = JSON.stringify(serverData);
                 if (localStr !== serverStr) {
                     setData(serverData);
@@ -118,10 +142,18 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
         };
 
         fetchServer();
-        const interval = setInterval(fetchServer, 3000);
+        const interval = setInterval(fetchServer, 4000);
+        const onRefresh = () => fetchServer();
+        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
+        window.addEventListener('erp:cloud-refresh', onRefresh);
+        window.addEventListener('focus', onRefresh);
+        document.addEventListener('visibilitychange', onVisibility);
         return () => {
             isSubscribed = false;
             clearInterval(interval);
+            window.removeEventListener('erp:cloud-refresh', onRefresh);
+            window.removeEventListener('focus', onRefresh);
+            document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [key, tableName, branchId]);
 
@@ -184,8 +216,15 @@ const useKVServerState = <T,>(defaultValue: T[], kvKey: string): [T[], React.Dis
         const fetchServer = () => {
             apiService.request('/api/kv/' + kvKey).then((serverData: any) => {
                 if (!isSubscribed) return;
+                const localArr = Array.isArray(dataRef.current) ? dataRef.current : [];
+                if (localArr.length > 0 && (!Array.isArray(serverData) || serverData.length === 0)) {
+                    try {
+                        window.localStorage.setItem('backup_local_kv_' + kvKey, JSON.stringify(localArr));
+                    } catch {}
+                    return;
+                }
                 const arr = (Array.isArray(serverData) && (serverData.length > 0 || defaultValue.length === 0)) ? serverData : defaultValue;
-                const localStr = JSON.stringify(dataRef.current);
+                const localStr = JSON.stringify(localArr);
                 const serverStr = JSON.stringify(arr);
                 if (localStr !== serverStr) {
                     setData(arr);
@@ -194,8 +233,19 @@ const useKVServerState = <T,>(defaultValue: T[], kvKey: string): [T[], React.Dis
             }).catch(() => {});
         };
         fetchServer();
-        const interval = setInterval(fetchServer, 3000);
-        return () => { isSubscribed = false; clearInterval(interval); };
+        const interval = setInterval(fetchServer, 4000);
+        const onRefresh = () => fetchServer();
+        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
+        window.addEventListener('erp:cloud-refresh', onRefresh);
+        window.addEventListener('focus', onRefresh);
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            isSubscribed = false;
+            clearInterval(interval);
+            window.removeEventListener('erp:cloud-refresh', onRefresh);
+            window.removeEventListener('focus', onRefresh);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
     }, [kvKey]);
 
     const setKVData = useCallback((action: any) => {
@@ -279,11 +329,11 @@ const App: React.FC = () => {
         };
     }, []);
 
-    // Multi-Branch State (Global)
-    const [branches, setBranches] = useStickyState<{id: string, name: string}[]>([
+    // Multi-Branch State (Synced via Cloud KV)
+    const [branches, setBranches] = useKVServerState<{id: string, name: string}>([
         { id: 'main', name: 'جراند ميديا' },
         { id: 'factory', name: 'المصنع' }
-    ], 'branches');
+    ], 'system_branches');
     const [currentBranchId, setCurrentBranchId] = useStickyState<string>('main', 'currentBranchId');
 
     // Auto-normalize branches (e.g. rename 'الفرع الرئيسي' to 'جراند ميديا', add 'المصنع' if missing)
@@ -342,9 +392,16 @@ const App: React.FC = () => {
         }
     }, [currentBranchId, accounts.length]);
 
-    // Global States (Not Branch Specific)
-    const [users, setUsers] = useStickyState<User[]>(initialData.users || [], 'users');
+    // Global States (Synced via Cloud)
+    const [users, setUsers] = useServerState<User>(initialData.users || [], 'users', 'users');
     const [logs, setLogs] = useServerState<any>(initialData.logs || [], 'logs', 'logs');
+
+    // Auto-seed default users if cloud users table is empty
+    useEffect(() => {
+        if (users.length === 0 && initialData.users && initialData.users.length > 0) {
+            setUsers(initialData.users);
+        }
+    }, [users.length]);
 
     // Auth State (Positioned before theme to ensure user & branch theme isolation)
     const [currentUser, setCurrentUser] = useState<User | null>(() => {
@@ -403,42 +460,64 @@ const App: React.FC = () => {
     // 📡 Live Database Response & Connectivity Sensor (مستشعر استجابة قاعدة البيانات)
     const [dbHealth, setDbHealth] = useState<{
         checking: boolean;
+        status: 'OK' | 'PERMISSION_ERROR' | 'ERROR';
         connected: boolean;
         database: string;
         databaseLabel: string;
         latencyMs: number | null;
+        rlsStatus: string;
+        totalCloudRecords: number;
+        tableCounts: Record<string, number>;
         lastChecked: string | null;
         error?: string;
     }>({
         checking: true,
+        status: 'OK',
         connected: false,
         database: 'unknown',
         databaseLabel: 'جاري فحص الاتصال...',
         latencyMs: null,
+        rlsStatus: 'unknown',
+        totalCloudRecords: 0,
+        tableCounts: {},
         lastChecked: null
     });
+
+    // 🔄 Automatic Browser Local Data Scan & Consent Modal
+    const [localScanResult, setLocalScanResult] = useState<LocalScanResult | null>(null);
+    const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
+    const hasScannedLocalRef = useRef(false);
 
     const checkDbHealth = useCallback(async () => {
         const t0 = performance.now();
         try {
             const res = await apiService.checkHealth();
             const roundTrip = Math.round(performance.now() - t0);
+            const isConnected = res?.connected !== false && res?.status === 'OK';
             setDbHealth({
                 checking: false,
-                connected: res?.connected !== false && res?.status === 'OK',
+                status: res?.status || (isConnected ? 'OK' : 'ERROR'),
+                connected: isConnected,
                 database: res?.database || 'unknown',
                 databaseLabel: res?.databaseLabel || (res?.database === 'supabase' ? 'Supabase Cloud' : 'قاعدة البيانات'),
                 latencyMs: typeof res?.latencyMs === 'number' ? res.latencyMs : roundTrip,
+                rlsStatus: res?.rlsStatus || 'unknown',
+                totalCloudRecords: Number(res?.totalCloudRecords || 0),
+                tableCounts: res?.tableCounts || {},
                 lastChecked: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
                 error: res?.error
             });
         } catch (err: any) {
             setDbHealth({
                 checking: false,
+                status: 'ERROR',
                 connected: false,
                 database: 'offline',
-                databaseLabel: 'غير متصل بالخادم',
+                databaseLabel: 'تعذر الاتصال بالخادم',
                 latencyMs: null,
+                rlsStatus: 'unknown',
+                totalCloudRecords: 0,
+                tableCounts: {},
                 lastChecked: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
                 error: err?.message || 'فشل الاتصال'
             });
@@ -448,15 +527,36 @@ const App: React.FC = () => {
     useEffect(() => {
         checkDbHealth();
         const interval = setInterval(checkDbHealth, 10000);
-        const onOnline = () => checkDbHealth();
+        const onOnline = () => {
+            checkDbHealth();
+            window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+        };
         window.addEventListener('online', onOnline);
-        window.addEventListener('focus', onOnline);
+        window.addEventListener('focus', checkDbHealth);
+        const unsubscribeRealtime = subscribeToSupabaseRealtime(() => {
+            window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+        });
         return () => {
             clearInterval(interval);
             window.removeEventListener('online', onOnline);
-            window.removeEventListener('focus', onOnline);
+            window.removeEventListener('focus', checkDbHealth);
+            unsubscribeRealtime();
         };
     }, [checkDbHealth]);
+
+    // Scan localStorage & IndexedDB once cloud connection is verified
+    useEffect(() => {
+        if (!dbHealth.connected || hasScannedLocalRef.current) return;
+        hasScannedLocalRef.current = true;
+        scanBrowserLocalData(true)
+            .then((scan) => {
+                if (scan.hasUnmigratedData) {
+                    setLocalScanResult(scan);
+                    setIsMigrationModalOpen(true);
+                }
+            })
+            .catch(() => {});
+    }, [dbHealth.connected]);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -1159,33 +1259,41 @@ const App: React.FC = () => {
                                 className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border shadow-xs transition-all cursor-pointer ${
                                     dbHealth.checking
                                         ? 'bg-slate-50 text-slate-600 border-slate-200'
-                                        : dbHealth.connected
-                                            ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
-                                                ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                                                : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                                            : 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100 animate-pulse'
+                                        : dbHealth.status === 'PERMISSION_ERROR' || dbHealth.rlsStatus === 'denied'
+                                            ? 'bg-orange-50 text-orange-800 border-orange-300 hover:bg-orange-100 animate-pulse'
+                                            : dbHealth.connected
+                                                ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
+                                                    ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                                                    : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                                : 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100 animate-pulse'
                                 }`}
                                 title={
                                     dbHealth.connected
-                                        ? `${dbHealth.databaseLabel}\nزمن الاستجابة: ${dbHealth.latencyMs} ms\nآخر فحص: ${dbHealth.lastChecked}\n(انقر لإعادة الفحص الآن)`
-                                        : `انقطع الاتصال بقاعدة البيانات: ${dbHealth.error || 'تحقق من تشغيل الخادم والإنترنت'}\nآخر فحص: ${dbHealth.lastChecked || '-'}\n(انقر لإعادة المحاولة)`
+                                        ? `${dbHealth.databaseLabel}\nصلاحيات الجداول (RLS): ${dbHealth.rlsStatus === 'ok' ? 'مفعّلة ومسموحة ✅' : dbHealth.rlsStatus}\nإجمالي السجلات بالسحابة: ${dbHealth.totalCloudRecords}\n${Object.entries(dbHealth.tableCounts || {}).map(([k, v]) => `• ${k}: ${v}`).join('\n')}\nزمن الاستجابة: ${dbHealth.latencyMs} ms\nآخر فحص: ${dbHealth.lastChecked}\n(انقر لإعادة الفحص)`
+                                        : dbHealth.status === 'PERMISSION_ERROR'
+                                            ? `خطأ صلاحيات (RLS): ${dbHealth.error}\n(انقر لإعادة الفحص)`
+                                            : `تعذر الاتصال بقاعدة البيانات: ${dbHealth.error || 'تحقق من تشغيل الخادم والإنترنت'}\nآخر فحص: ${dbHealth.lastChecked || '-'}\n(انقر لإعادة المحاولة)`
                                 }
                             >
                                 <span className={`w-2.5 h-2.5 rounded-full inline-block ${
                                     dbHealth.checking
                                         ? 'bg-slate-400 animate-pulse'
-                                        : dbHealth.connected
-                                            ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
-                                                ? 'bg-amber-500'
-                                                : 'bg-emerald-500'
-                                            : 'bg-rose-500'
+                                        : dbHealth.status === 'PERMISSION_ERROR' || dbHealth.rlsStatus === 'denied'
+                                            ? 'bg-orange-500'
+                                            : dbHealth.connected
+                                                ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
+                                                    ? 'bg-amber-500'
+                                                    : 'bg-emerald-500'
+                                                : 'bg-rose-500'
                                 }`}></span>
                                 <span>
                                     {dbHealth.checking
                                         ? 'جاري فحص القاعدة...'
-                                        : dbHealth.connected
-                                            ? `${dbHealth.database === 'supabase' ? '☁️ السحابة' : '💾 محلي'}${dbHealth.latencyMs !== null ? ` (${dbHealth.latencyMs} ms)` : ''}`
-                                            : '⚠️ انقطاع القاعدة'}
+                                        : dbHealth.status === 'PERMISSION_ERROR' || dbHealth.rlsStatus === 'denied'
+                                            ? '🔒 خطأ صلاحيات RLS'
+                                            : dbHealth.connected
+                                                ? `${dbHealth.database === 'supabase' ? '☁️ متصل بالسحابة' : '💾 محلي'}${dbHealth.latencyMs !== null ? ` (${dbHealth.latencyMs} ms)` : ''}${dbHealth.totalCloudRecords > 0 ? ` • ${dbHealth.totalCloudRecords} سجل` : ''}`
+                                                : '⚠️ تعذر الاتصال'}
                                 </span>
                             </button>
                             <NotificationCenter onNavigatePage={(page) => setActivePage(page as Page)} />
@@ -1294,6 +1402,21 @@ const App: React.FC = () => {
 
             {/* Global Toast Notifications & Audio Feedback */}
             <ToastContainer />
+
+            {/* Local Browser Data Migration Consent Modal */}
+            <LocalDataMigrationModal
+                isOpen={isMigrationModalOpen}
+                scanResult={localScanResult}
+                onClose={() => {
+                    setIsMigrationModalOpen(false);
+                    checkDbHealth();
+                    window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+                }}
+                onMigrationComplete={() => {
+                    checkDbHealth();
+                    window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+                }}
+            />
         </div>
     );
 };

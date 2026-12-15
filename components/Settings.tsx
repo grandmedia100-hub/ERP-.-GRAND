@@ -6,7 +6,7 @@ import OpeningBalancesModal from './OpeningBalancesModal.tsx';
 import ConnectionSettings from './ConnectionSettings.tsx';
 import PrintSettingsModal from './PrintSettingsModal.tsx';
 import NumberingSequenceModal from './NumberingSequenceModal.tsx';
-import apiService from '../services/api.ts';
+import { scanBrowserLocalData, migrateDiscoveredDataToCloud } from '../utils/localDataScanner.ts';
 
 const WALLPAPER_PRESETS = [
   { id: 'office', name: 'أبراج وأعمال حديثة', url: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=1920' },
@@ -110,121 +110,42 @@ const Settings: React.FC<SettingsProps> = ({
   const [localUploadResult, setLocalUploadResult] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const handleUploadLocalDataToCloud = async () => {
-    if (!confirm('هل تريد رفع ومزامنة جميع البيانات المحفوظة محلياً على هذا الجهاز إلى قاعدة البيانات السحابية (Supabase)؟')) {
-      return;
-    }
-
     setIsUploadingLocalData(true);
     setLocalUploadResult(null);
 
     try {
-      const tableKeyMap: Record<string, string> = {
-        products: 'products',
-        customers: 'customers',
-        suppliers: 'suppliers',
-        salesInvoices: 'sales_invoices',
-        purchaseInvoices: 'purchase_invoices',
-        customerPayments: 'customer_payments',
-        supplierPayments: 'supplier_payments',
-        accounts: 'accounts',
-        journalEntries: 'journal_entries',
-        treasuryTransfers: 'treasury_transfers',
-        quotations: 'quotations',
-        partners: 'partners',
-        partnerTransactions: 'partner_transactions',
-        expenses: 'expenses'
-      };
-
-      let branches: Array<{ id: string; name: string }> = [
-        { id: 'main', name: 'جراند ميديا' },
-        { id: 'factory', name: 'المصنع' }
-      ];
-      try {
-        const savedBranches = localStorage.getItem('branches');
-        if (savedBranches) {
-          const parsed = JSON.parse(savedBranches);
-          if (Array.isArray(parsed) && parsed.length > 0) branches = parsed;
-        }
-      } catch {}
-
-      const branchIds = Array.from(new Set(['main', 'factory', 'branch_1792042133332', ...branches.map(b => b.id)]));
-      const tablesPayload: Record<string, any[]> = {};
-
-      const addRows = (tableName: string, rows: any[], branchId?: string) => {
-        if (!Array.isArray(rows) || rows.length === 0) return;
-        if (!tablesPayload[tableName]) tablesPayload[tableName] = [];
-        const existingMap = new Map(tablesPayload[tableName].map(r => [r.id, r]));
-        rows.forEach(item => {
-          if (!item || !item.id) return;
-          const rowWithBranch = branchId ? { ...item, branchId: item.branchId || branchId } : item;
-          existingMap.set(item.id, rowWithBranch);
+      const scan = await scanBrowserLocalData(true);
+      if (!scan.hasUnmigratedData) {
+        setLocalUploadResult({
+          type: 'success',
+          message: '✅ جميع البيانات المحلية على هذا الجهاز متطابقة ومرفوعة بالفعل على السحابة!'
         });
-        tablesPayload[tableName] = Array.from(existingMap.values());
-      };
-
-      // 1. Branch-scoped tables from localStorage
-      for (const bId of branchIds) {
-        const prefix = bId === 'main' ? '' : `${bId}_`;
-        for (const [lsKey, sqlTable] of Object.entries(tableKeyMap)) {
-          try {
-            const raw = localStorage.getItem(`${prefix}${lsKey}`);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                addRows(sqlTable, parsed, bId);
-              }
-            }
-          } catch {}
-        }
+        return;
       }
 
-      // 2. Global tables (users, logs)
-      for (const globalTable of ['users', 'logs']) {
-        try {
-          const raw = localStorage.getItem(globalTable);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              addRows(globalTable, parsed);
-            }
-          }
-        } catch {}
+      if (!confirm(`تم اكتشاف ${scan.totalUnmigratedRecords} سجل محلي غير مُرحّل. هل تريد الموافقة وترحيلها للسحابة الآن؟`)) {
+        return;
       }
 
-      // 3. All KV Store entries (kv_*)
-      const kvStorePayload: Record<string, any> = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || !k.startsWith('kv_')) continue;
-        const kvKey = k.slice(3);
-        try {
-          const raw = localStorage.getItem(k);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed)) {
-              kvStorePayload[kvKey] = parsed;
-            }
-          }
-        } catch {}
+      const report = await migrateDiscoveredDataToCloud(scan);
+      window.dispatchEvent(new CustomEvent('erp:cloud-refresh'));
+
+      if (report.failed === 0) {
+        setLocalUploadResult({
+          type: 'success',
+          message: `✅ تم ترحيل ${report.succeeded} سجل بنجاح إلى السحابة (إجمالي السجلات المؤكدة على Supabase: ${report.totalCloudRecords}).`
+        });
+      } else {
+        const firstReason = report.failures[0]?.reason || '';
+        setLocalUploadResult({
+          type: 'error',
+          message: `⚠️ تم ترحيل ${report.succeeded} سجل، وفشل ${report.failed} سجل (${firstReason}).`
+        });
       }
-
-      const res = await apiService.request('/api/migration/upload-local', {
-        method: 'POST',
-        body: JSON.stringify({
-          tables: tablesPayload,
-          kvStore: kvStorePayload,
-          branches
-        })
-      });
-
-      setLocalUploadResult({
-        type: 'success',
-        message: `✅ تم رفع ${res.uploadedRows || 0} سجل و ${res.uploadedKvKeys || 0} مخزن بيانات محلي إلى السحابة (${res.database === 'supabase' ? 'Supabase' : 'SQLite'}) بنجاح!`
-      });
     } catch (err: any) {
       setLocalUploadResult({
         type: 'error',
-        message: `❌ تعذر رفع البيانات المحلية: ${err?.message || 'تأكد من اتصال الخادم بقاعدة البيانات السحابية'}`
+        message: `❌ تعذر فحص أو رفع البيانات المحلية: ${err?.message || 'تأكد من اتصال السحابة'}`
       });
     } finally {
       setIsUploadingLocalData(false);
