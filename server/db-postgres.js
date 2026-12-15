@@ -125,19 +125,18 @@ class PostgresAdapter {
     async healthCheck() {
         const start = Date.now();
         try {
-            await this.pool.query("SELECT 1");
             const checkTables = ["products", "customers", "suppliers", "quotations", "sales_invoices", "purchase_invoices", "accounts", "journal_entries"];
-            const tableCounts = {};
-            let totalCloudRecords = 0;
-
-            for (const tbl of checkTables) {
+            const countPromises = checkTables.map(async (tbl) => {
                 const countRes = await this.pool.query(`SELECT COUNT(*)::int AS c FROM ${quoteIdent(tbl)}`);
-                const c = countRes.rows?.[0]?.c || 0;
-                tableCounts[tbl] = c;
-                totalCloudRecords += c;
-            }
+                return [tbl, countRes.rows?.[0]?.c || 0];
+            });
+            const [entries, polRes] = await Promise.all([
+                Promise.all(countPromises),
+                this.pool.query(`SELECT COUNT(*)::int AS c FROM pg_policies WHERE schemaname = 'public'`)
+            ]);
 
-            const polRes = await this.pool.query(`SELECT COUNT(*)::int AS c FROM pg_policies WHERE schemaname = 'public'`);
+            const tableCounts = Object.fromEntries(entries);
+            const totalCloudRecords = entries.reduce((sum, [, c]) => sum + c, 0);
             const policyCount = polRes.rows?.[0]?.c || 0;
 
             return {

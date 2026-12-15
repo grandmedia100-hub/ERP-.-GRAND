@@ -112,18 +112,20 @@ class ApiService {
         if (pathPart === '/api/sync' || pathPart === '/api/backup/full-export') {
             const allTables: Record<string, any[]> = {};
             const tableNames = Object.keys(TABLE_KNOWN_FIELDS);
-            for (const tbl of tableNames) {
-                let q = client.from(tbl).select('*');
-                if (pathPart === '/api/sync' && branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(tbl)) {
-                    if (branch === 'main') {
-                        q = q.or('branchId.eq.main,branchId.is.null');
-                    } else {
-                        q = q.eq('branchId', branch);
+            await Promise.all(
+                tableNames.map(async (tbl) => {
+                    let q = client.from(tbl).select('*');
+                    if (pathPart === '/api/sync' && branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(tbl)) {
+                        if (branch === 'main') {
+                            q = q.or('branchId.eq.main,branchId.is.null');
+                        } else {
+                            q = q.eq('branchId', branch);
+                        }
                     }
-                }
-                const { data, error } = await q;
-                allTables[tbl] = error ? [] : (data || []);
-            }
+                    const { data, error } = await q;
+                    allTables[tbl] = error ? [] : (data || []);
+                })
+            );
             if (pathPart === '/api/sync') return allTables;
             const kvData = await this.handleDirectSupabaseRequest('/api/kv-all', { method: 'GET' });
             return {

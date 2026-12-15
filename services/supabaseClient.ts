@@ -100,11 +100,16 @@ export async function checkSupabaseDirectHealth(): Promise<CloudHealthResult> {
 
   try {
     const checkTables = ['products', 'customers', 'suppliers', 'quotations', 'sales_invoices', 'purchase_invoices', 'accounts', 'journal_entries'];
-    for (const tbl of checkTables) {
-      const { count, error } = await client
-        .from(tbl)
-        .select('*', { count: 'exact', head: true });
+    const results = await Promise.all(
+      checkTables.map(async (tbl) => {
+        const { count, error } = await client
+          .from(tbl)
+          .select('*', { count: 'exact', head: true });
+        return { tbl, count, error };
+      })
+    );
 
+    for (const { tbl, count, error } of results) {
       if (error) {
         const isPerm = error.code === '42501' || /permission|policy|rls|jwt|unauthorized/i.test(error.message || '');
         return {

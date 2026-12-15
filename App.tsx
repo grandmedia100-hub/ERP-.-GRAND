@@ -142,7 +142,7 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
         };
 
         fetchServer();
-        const interval = setInterval(fetchServer, 4000);
+        const interval = setInterval(fetchServer, 25000);
         const onRefresh = () => fetchServer();
         const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
         window.addEventListener('erp:cloud-refresh', onRefresh);
@@ -233,7 +233,7 @@ const useKVServerState = <T,>(defaultValue: T[], kvKey: string): [T[], React.Dis
             }).catch(() => {});
         };
         fetchServer();
-        const interval = setInterval(fetchServer, 4000);
+        const interval = setInterval(fetchServer, 25000);
         const onRefresh = () => fetchServer();
         const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
         window.addEventListener('erp:cloud-refresh', onRefresh);
