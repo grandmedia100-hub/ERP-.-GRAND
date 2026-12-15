@@ -6,6 +6,7 @@ import OpeningBalancesModal from './OpeningBalancesModal.tsx';
 import ConnectionSettings from './ConnectionSettings.tsx';
 import PrintSettingsModal from './PrintSettingsModal.tsx';
 import NumberingSequenceModal from './NumberingSequenceModal.tsx';
+import apiService from '../services/api.ts';
 
 const WALLPAPER_PRESETS = [
   { id: 'office', name: 'أبراج وأعمال حديثة', url: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=1920' },
@@ -105,6 +106,130 @@ const Settings: React.FC<SettingsProps> = ({
   const [isPrintSettingsOpen, setIsPrintSettingsOpen] = useState(false);
   const [isSequenceModalOpen, setIsSequenceModalOpen] = useState(false);
   const [selectedBgPage, setSelectedBgPage] = useState<string>('dashboard');
+  const [isUploadingLocalData, setIsUploadingLocalData] = useState(false);
+  const [localUploadResult, setLocalUploadResult] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const handleUploadLocalDataToCloud = async () => {
+    if (!confirm('هل تريد رفع ومزامنة جميع البيانات المحفوظة محلياً على هذا الجهاز إلى قاعدة البيانات السحابية (Supabase)؟')) {
+      return;
+    }
+
+    setIsUploadingLocalData(true);
+    setLocalUploadResult(null);
+
+    try {
+      const tableKeyMap: Record<string, string> = {
+        products: 'products',
+        customers: 'customers',
+        suppliers: 'suppliers',
+        salesInvoices: 'sales_invoices',
+        purchaseInvoices: 'purchase_invoices',
+        customerPayments: 'customer_payments',
+        supplierPayments: 'supplier_payments',
+        accounts: 'accounts',
+        journalEntries: 'journal_entries',
+        treasuryTransfers: 'treasury_transfers',
+        quotations: 'quotations',
+        partners: 'partners',
+        partnerTransactions: 'partner_transactions',
+        expenses: 'expenses'
+      };
+
+      let branches: Array<{ id: string; name: string }> = [
+        { id: 'main', name: 'جراند ميديا' },
+        { id: 'factory', name: 'المصنع' }
+      ];
+      try {
+        const savedBranches = localStorage.getItem('branches');
+        if (savedBranches) {
+          const parsed = JSON.parse(savedBranches);
+          if (Array.isArray(parsed) && parsed.length > 0) branches = parsed;
+        }
+      } catch {}
+
+      const branchIds = Array.from(new Set(['main', 'factory', 'branch_1792042133332', ...branches.map(b => b.id)]));
+      const tablesPayload: Record<string, any[]> = {};
+
+      const addRows = (tableName: string, rows: any[], branchId?: string) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        if (!tablesPayload[tableName]) tablesPayload[tableName] = [];
+        const existingMap = new Map(tablesPayload[tableName].map(r => [r.id, r]));
+        rows.forEach(item => {
+          if (!item || !item.id) return;
+          const rowWithBranch = branchId ? { ...item, branchId: item.branchId || branchId } : item;
+          existingMap.set(item.id, rowWithBranch);
+        });
+        tablesPayload[tableName] = Array.from(existingMap.values());
+      };
+
+      // 1. Branch-scoped tables from localStorage
+      for (const bId of branchIds) {
+        const prefix = bId === 'main' ? '' : `${bId}_`;
+        for (const [lsKey, sqlTable] of Object.entries(tableKeyMap)) {
+          try {
+            const raw = localStorage.getItem(`${prefix}${lsKey}`);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                addRows(sqlTable, parsed, bId);
+              }
+            }
+          } catch {}
+        }
+      }
+
+      // 2. Global tables (users, logs)
+      for (const globalTable of ['users', 'logs']) {
+        try {
+          const raw = localStorage.getItem(globalTable);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              addRows(globalTable, parsed);
+            }
+          }
+        } catch {}
+      }
+
+      // 3. All KV Store entries (kv_*)
+      const kvStorePayload: Record<string, any> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('kv_')) continue;
+        const kvKey = k.slice(3);
+        try {
+          const raw = localStorage.getItem(k);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed)) {
+              kvStorePayload[kvKey] = parsed;
+            }
+          }
+        } catch {}
+      }
+
+      const res = await apiService.request('/api/migration/upload-local', {
+        method: 'POST',
+        body: JSON.stringify({
+          tables: tablesPayload,
+          kvStore: kvStorePayload,
+          branches
+        })
+      });
+
+      setLocalUploadResult({
+        type: 'success',
+        message: `✅ تم رفع ${res.uploadedRows || 0} سجل و ${res.uploadedKvKeys || 0} مخزن بيانات محلي إلى السحابة (${res.database === 'supabase' ? 'Supabase' : 'SQLite'}) بنجاح!`
+      });
+    } catch (err: any) {
+      setLocalUploadResult({
+        type: 'error',
+        message: `❌ تعذر رفع البيانات المحلية: ${err?.message || 'تأكد من اتصال الخادم بقاعدة البيانات السحابية'}`
+      });
+    } finally {
+      setIsUploadingLocalData(false);
+    }
+  };
 
   const handleBgFileUpload = (e: React.ChangeEvent<HTMLInputElement>, targetPage?: string) => {
     const file = e.target.files?.[0];
@@ -647,6 +772,41 @@ const Settings: React.FC<SettingsProps> = ({
           </button>
         </div>
         {successMessage && <p className="text-green-600 mt-2 text-center font-bold">{successMessage}</p>}
+      </div>
+
+      {/* Dedicated Card for Uploading Local Device Data to Cloud (Supabase) */}
+      <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 text-white p-6 rounded-2xl shadow-lg max-w-3xl mx-auto mb-8 border border-emerald-700/50">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 flex items-center justify-center text-3xl backdrop-blur-sm border border-emerald-400/30">
+              ☁️
+            </div>
+            <div>
+              <h3 className="text-lg font-bold">رفع البيانات المحلية إلى القاعدة السحابية (Supabase)</h3>
+              <p className="text-xs text-emerald-200 mt-1 max-w-lg leading-relaxed">
+                ارفع وادمج جميع البيانات المخزنة محلياً على هذا الجهاز (الفواتير، العملاء، الموردين، الأصناف، القيود، وحركات المخزون) مباشرة إلى قاعدة البيانات السحابية الرئيسية.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleUploadLocalDataToCloud}
+            disabled={isUploadingLocalData}
+            className="whitespace-nowrap bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center gap-2 shadow-md transition-all active:scale-95"
+          >
+            <span>{isUploadingLocalData ? '⏳' : '⬆️'}</span>
+            <span>{isUploadingLocalData ? 'جاري رفع البيانات...' : 'رفع البيانات المحلية للسحابة'}</span>
+          </button>
+        </div>
+        {localUploadResult && (
+          <div className={`mt-4 p-3 rounded-xl text-xs font-bold border ${
+            localUploadResult.type === 'success'
+              ? 'bg-emerald-900/60 text-emerald-100 border-emerald-500/50'
+              : 'bg-rose-900/60 text-rose-100 border-rose-500/50'
+          }`}>
+            {localUploadResult.message}
+          </div>
+        )}
       </div>
 
       {/* Dedicated Card for Print & Document Templates Customizer */}

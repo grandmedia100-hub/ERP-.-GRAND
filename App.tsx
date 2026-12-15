@@ -400,6 +400,64 @@ const App: React.FC = () => {
     const [showNewBranchModal, setShowNewBranchModal] = useState(false);
     const [newBranchName, setNewBranchName] = useState('');
 
+    // 📡 Live Database Response & Connectivity Sensor (مستشعر استجابة قاعدة البيانات)
+    const [dbHealth, setDbHealth] = useState<{
+        checking: boolean;
+        connected: boolean;
+        database: string;
+        databaseLabel: string;
+        latencyMs: number | null;
+        lastChecked: string | null;
+        error?: string;
+    }>({
+        checking: true,
+        connected: false,
+        database: 'unknown',
+        databaseLabel: 'جاري فحص الاتصال...',
+        latencyMs: null,
+        lastChecked: null
+    });
+
+    const checkDbHealth = useCallback(async () => {
+        const t0 = performance.now();
+        try {
+            const res = await apiService.checkHealth();
+            const roundTrip = Math.round(performance.now() - t0);
+            setDbHealth({
+                checking: false,
+                connected: res?.connected !== false && res?.status === 'OK',
+                database: res?.database || 'unknown',
+                databaseLabel: res?.databaseLabel || (res?.database === 'supabase' ? 'Supabase Cloud' : 'قاعدة البيانات'),
+                latencyMs: typeof res?.latencyMs === 'number' ? res.latencyMs : roundTrip,
+                lastChecked: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                error: res?.error
+            });
+        } catch (err: any) {
+            setDbHealth({
+                checking: false,
+                connected: false,
+                database: 'offline',
+                databaseLabel: 'غير متصل بالخادم',
+                latencyMs: null,
+                lastChecked: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                error: err?.message || 'فشل الاتصال'
+            });
+        }
+    }, []);
+
+    useEffect(() => {
+        checkDbHealth();
+        const interval = setInterval(checkDbHealth, 10000);
+        const onOnline = () => checkDbHealth();
+        window.addEventListener('online', onOnline);
+        window.addEventListener('focus', onOnline);
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('online', onOnline);
+            window.removeEventListener('focus', onOnline);
+        };
+    }, [checkDbHealth]);
+
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -1094,6 +1152,42 @@ const App: React.FC = () => {
                             </button>
                         </div>
                         <div className="flex items-center gap-3">
+                            {/* Database Response Sensor Pill */}
+                            <button
+                                type="button"
+                                onClick={checkDbHealth}
+                                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border shadow-xs transition-all cursor-pointer ${
+                                    dbHealth.checking
+                                        ? 'bg-slate-50 text-slate-600 border-slate-200'
+                                        : dbHealth.connected
+                                            ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
+                                                ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                                                : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                            : 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100 animate-pulse'
+                                }`}
+                                title={
+                                    dbHealth.connected
+                                        ? `${dbHealth.databaseLabel}\nزمن الاستجابة: ${dbHealth.latencyMs} ms\nآخر فحص: ${dbHealth.lastChecked}\n(انقر لإعادة الفحص الآن)`
+                                        : `انقطع الاتصال بقاعدة البيانات: ${dbHealth.error || 'تحقق من تشغيل الخادم والإنترنت'}\nآخر فحص: ${dbHealth.lastChecked || '-'}\n(انقر لإعادة المحاولة)`
+                                }
+                            >
+                                <span className={`w-2.5 h-2.5 rounded-full inline-block ${
+                                    dbHealth.checking
+                                        ? 'bg-slate-400 animate-pulse'
+                                        : dbHealth.connected
+                                            ? (dbHealth.latencyMs !== null && dbHealth.latencyMs >= 600)
+                                                ? 'bg-amber-500'
+                                                : 'bg-emerald-500'
+                                            : 'bg-rose-500'
+                                }`}></span>
+                                <span>
+                                    {dbHealth.checking
+                                        ? 'جاري فحص القاعدة...'
+                                        : dbHealth.connected
+                                            ? `${dbHealth.database === 'supabase' ? '☁️ السحابة' : '💾 محلي'}${dbHealth.latencyMs !== null ? ` (${dbHealth.latencyMs} ms)` : ''}`
+                                            : '⚠️ انقطاع القاعدة'}
+                                </span>
+                            </button>
                             <NotificationCenter onNavigatePage={(page) => setActivePage(page as Page)} />
                             <select 
                                 value={currentBranchId}

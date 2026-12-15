@@ -1,12 +1,23 @@
-require("dotenv").config();
+require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const express = require("express");
 const cors = require("cors");
 const bodyParser = require("body-parser");
 const sqlite3 = require("sqlite3").verbose();
 const path = require("path");
+const { PostgresAdapter } = require("./db-postgres");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+const SUPABASE_DB_URL = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || "";
+const usePostgres = Boolean(SUPABASE_DB_URL && !SUPABASE_DB_URL.includes("[YOUR-DATABASE-PASSWORD]"));
+const pgDb = usePostgres ? new PostgresAdapter(SUPABASE_DB_URL) : null;
+
+if (usePostgres) {
+    console.log("☁️ وضع القاعدة السحابية مفعّل: Supabase PostgreSQL هو المصدر الرئيسي للبيانات");
+    pgDb.seedDefaults().catch((err) => console.error("خطأ في تهيئة بيانات Supabase الأساسية:", err.message));
+} else {
+    console.log("💾 وضع القاعدة المحلية: SQLite");
+}
 
 app.use(cors());
 app.use(bodyParser.json({ limit: "50mb" }));
@@ -111,10 +122,10 @@ const BRANCH_TABLES = [
     "quotations", "partners", "partner_transactions", "accounts", "treasury_transfers"
 ];
 
-const ALLOWED_TABLES = [
+const ALLOWED_TABLES = Array.from(new Set([
     ...BRANCH_TABLES,
-    "users", "logs", "expenses"
-];
+    "users", "logs"
+]));
 
 function initializeDatabase() {
     db.exec(`
@@ -141,11 +152,46 @@ function initializeDatabase() {
     });
 }
 
-// Health Check
-app.get("/api/health", (req, res) => res.json({ status: "OK" }));
+// Health Check (with live DB latency sensor)
+app.get("/api/health", async (req, res) => {
+    if (usePostgres && pgDb) {
+        const health = await pgDb.healthCheck();
+        return res.status(health.connected ? 200 : 503).json(health);
+    }
+    const start = Date.now();
+    db.get("SELECT 1 AS ok", [], (err) => {
+        if (err) {
+            return res.status(503).json({
+                status: "ERROR",
+                connected: false,
+                database: "sqlite",
+                databaseLabel: "SQLite (Local)",
+                latencyMs: Date.now() - start,
+                error: err.message,
+                timestamp: new Date().toISOString()
+            });
+        }
+        res.json({
+            status: "OK",
+            connected: true,
+            database: "sqlite",
+            databaseLabel: "SQLite (Local)",
+            latencyMs: Date.now() - start,
+            timestamp: new Date().toISOString()
+        });
+    });
+});
 
 // KV store routes for complex data (warehouses, stockTransactions, treasuryTransfers, etc.)
-app.get("/api/kv/:key", (req, res) => {
+app.get("/api/kv/:key", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const val = await pgDb.getKv(req.params.key);
+            return res.json(val);
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
     db.get("SELECT value FROM kv_store WHERE key = ?", [req.params.key], (err, row) => {
         if (err) return res.status(500).json({ error: err.message });
         if (!row) return res.json([]);
@@ -153,7 +199,15 @@ app.get("/api/kv/:key", (req, res) => {
     });
 });
 
-app.post("/api/kv/:key", (req, res) => {
+app.post("/api/kv/:key", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            await pgDb.setKv(req.params.key, req.body);
+            return res.json({ success: true });
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
     const value = JSON.stringify(req.body);
     db.run(
         "INSERT INTO kv_store (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -166,7 +220,15 @@ app.post("/api/kv/:key", (req, res) => {
 });
 
 // Bulk KV Store export - get ALL kv_store entries
-app.get("/api/kv-all", (req, res) => {
+app.get("/api/kv-all", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const result = await pgDb.getAllKv();
+            return res.json(result);
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
     db.all("SELECT key, value FROM kv_store", [], (err, rows) => {
         if (err) return res.status(500).json({ error: err.message });
         const result = {};
@@ -179,7 +241,28 @@ app.get("/api/kv-all", (req, res) => {
 });
 
 // Full Export - ALL SQL tables (all branches) + ALL KV store data
-app.get("/api/backup/full-export", (req, res) => {
+app.get("/api/backup/full-export", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const allTables = {};
+            for (const table of ALLOWED_TABLES) {
+                allTables[table] = await pgDb.selectTable(table, "all", BRANCH_TABLES);
+            }
+            const kvData = await pgDb.getAllKv();
+            return res.json({
+                meta: {
+                    exportedAt: new Date().toISOString(),
+                    version: 2,
+                    format: "full-export",
+                    database: "supabase"
+                },
+                tables: allTables,
+                kvStore: kvData
+            });
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
     const allTables = {};
     const tables = ALLOWED_TABLES;
     let completed = 0;
@@ -221,6 +304,22 @@ app.get("/api/backup/full-export", (req, res) => {
         });
     });
 });
+
+function persistRow(table, rowData, label) {
+    if (usePostgres && pgDb) {
+        pgDb.upsertRow(table, rowData)
+            .then(() => { if (label) console.log(label); })
+            .catch((err) => console.error(`خطأ في المزامنة السحابية (${table}):`, err.message));
+        return;
+    }
+    const cols = getTableColumns(table);
+    const placeholders = cols.map(() => "?").join(",");
+    const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(",")}) VALUES (${placeholders})`;
+    db.run(sql, getRowValues(table, rowData), function(err) {
+        if (err) console.error(`خطأ في المزامنة (${table}):`, err);
+        else if (label) console.log(label);
+    });
+}
 
 // Centralized Inter-Company Mirroring Function
 function mirrorSalesToPurchase(salesInvoice, sourceBranchId) {
@@ -268,17 +367,11 @@ function mirrorSalesToPurchase(salesInvoice, sourceBranchId) {
         branchId: targetBranchId
     };
     
-    const cols = getTableColumns("purchase_invoices");
-    const placeholders = cols.map(() => "?").join(",");
-    const sql = `INSERT OR REPLACE INTO purchase_invoices (${cols.join(",")}) VALUES (${placeholders})`;
-    
-    db.run(sql, getRowValues("purchase_invoices", purchaseInvoice), function(err) {
-        if (err) {
-            console.error("خطأ في المزامنة الآلية لفاتورة الشراء المقابلة:", err);
-        } else {
-            console.log(`تم مزامنة فاتورة الشراء المقابلة ${purchaseInvoiceId} تلقائياً في فرع ${targetBranchId} (الحالة: ${purchaseInvoice.status})`);
-        }
-    });
+    persistRow(
+        "purchase_invoices",
+        purchaseInvoice,
+        `تم مزامنة فاتورة الشراء المقابلة ${purchaseInvoiceId} تلقائياً في فرع ${targetBranchId} (الحالة: ${purchaseInvoice.status})`
+    );
 }
 
 function getAccountId(name) {
@@ -328,20 +421,9 @@ function mirrorTreasuryTransfer(transfer, sourceBranchId) {
         mirrorTransferId: transfer.id
     };
 
-    const cols = getTableColumns("treasury_transfers");
-    const placeholders = cols.map(() => "?").join(",");
-    const sql = `INSERT OR REPLACE INTO treasury_transfers (${cols.join(",")}) VALUES (${placeholders})`;
-
-    db.run(sql, getRowValues("treasury_transfers", mirrorTransfer), function(err) {
-        if (err) console.error("خطأ في مزامنة التحويل البيني المقابل:", err);
-        else console.log(`تمت مزامنة التحويل البيني ${mirrorTransferId} في فرع ${targetBranchId}`);
-    });
+    persistRow("treasury_transfers", mirrorTransfer, `تمت مزامنة التحويل البيني ${mirrorTransferId} في فرع ${targetBranchId}`);
 
     // Mirror Journal Entries
-    const jeCols = getTableColumns("journal_entries");
-    const jePlaceholders = jeCols.map(() => "?").join(",");
-    const jeSql = `INSERT OR REPLACE INTO journal_entries (${jeCols.join(",")}) VALUES (${jePlaceholders})`;
-
     // Source JE: Debit Intercompany (2102), Debit Fee (5201), Credit Source Treasury (fromAccount)
     const sourceJE = {
         id: 'JE-TR-' + transfer.id,
@@ -357,7 +439,7 @@ function mirrorTreasuryTransfer(transfer, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: sourceBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", sourceJE));
+    persistRow("journal_entries", sourceJE);
 
     // Target JE: Debit Dest Treasury (toAccount), Credit Intercompany (2102)
     const targetJE = {
@@ -373,7 +455,7 @@ function mirrorTreasuryTransfer(transfer, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: targetBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", targetJE));
+    persistRow("journal_entries", targetJE);
 }
 
 function mirrorSupplierPayment(payment, sourceBranchId) {
@@ -413,19 +495,7 @@ function mirrorSupplierPayment(payment, sourceBranchId) {
         paidByOtherBranch: 1
     };
 
-    const cols = getTableColumns("supplier_payments");
-    const placeholders = cols.map(() => "?").join(",");
-    const sql = `INSERT OR REPLACE INTO supplier_payments (${cols.join(",")}) VALUES (${placeholders})`;
-
-    db.run(sql, getRowValues("supplier_payments", mirrorPayment), function(err) {
-        if (err) console.error("خطأ في مزامنة سند الصرف المقابل:", err);
-        else console.log(`تمت مزامنة سند الصرف البيني ${mirrorPaymentId} في فرع ${targetBranchId}`);
-    });
-
-    // Journal entries
-    const jeCols = getTableColumns("journal_entries");
-    const jePlaceholders = jeCols.map(() => "?").join(",");
-    const jeSql = `INSERT OR REPLACE INTO journal_entries (${jeCols.join(",")}) VALUES (${jePlaceholders})`;
+    persistRow("supplier_payments", mirrorPayment, `تمت مزامنة سند الصرف البيني ${mirrorPaymentId} في فرع ${targetBranchId}`);
 
     // Source JE: Debit 2102 (جاري شركة target), Credit fromAccount
     const sourceJE = {
@@ -442,7 +512,7 @@ function mirrorSupplierPayment(payment, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: sourceBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", sourceJE));
+    persistRow("journal_entries", sourceJE);
 
     // Target JE: Debit 2101 (مورد - target), Credit 2102 (جاري شركة source)
     const targetJE = {
@@ -458,7 +528,7 @@ function mirrorSupplierPayment(payment, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: targetBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", targetJE));
+    persistRow("journal_entries", targetJE);
 }
 
 function mirrorCustomerPayment(payment, sourceBranchId) {
@@ -496,19 +566,7 @@ function mirrorCustomerPayment(payment, sourceBranchId) {
         receivedByOtherBranch: 1
     };
 
-    const cols = getTableColumns("customer_payments");
-    const placeholders = cols.map(() => "?").join(",");
-    const sql = `INSERT OR REPLACE INTO customer_payments (${cols.join(",")}) VALUES (${placeholders})`;
-
-    db.run(sql, getRowValues("customer_payments", mirrorPayment), function(err) {
-        if (err) console.error("خطأ في مزامنة سند القبض المقابل:", err);
-        else console.log(`تمت مزامنة سند القبض البيني ${mirrorPaymentId} في فرع ${targetBranchId}`);
-    });
-
-    // Journal entries
-    const jeCols = getTableColumns("journal_entries");
-    const jePlaceholders = jeCols.map(() => "?").join(",");
-    const jeSql = `INSERT OR REPLACE INTO journal_entries (${jeCols.join(",")}) VALUES (${jePlaceholders})`;
+    persistRow("customer_payments", mirrorPayment, `تمت مزامنة سند القبض البيني ${mirrorPaymentId} في فرع ${targetBranchId}`);
 
     // Source JE: Debit fromAccount, Credit 2102 (جاري شركة target)
     const sourceJE = {
@@ -524,7 +582,7 @@ function mirrorCustomerPayment(payment, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: sourceBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", sourceJE));
+    persistRow("journal_entries", sourceJE);
 
     // Target JE: Debit 2102 (جاري شركة source), Credit 1103 (عميل - target)
     const targetJE = {
@@ -540,7 +598,7 @@ function mirrorCustomerPayment(payment, sourceBranchId) {
         createdAt: new Date().toISOString(),
         branchId: targetBranchId
     };
-    db.run(jeSql, getRowValues("journal_entries", targetJE));
+    persistRow("journal_entries", targetJE);
 }
 
 // Inter-Company Mirroring API Endpoint (Manual/Direct trigger)
@@ -554,10 +612,22 @@ app.post("/api/intercompany/mirror-invoice", (req, res) => {
 });
 
 // Sync routes
-app.get("/api/sync", (req, res) => {
+app.get("/api/sync", async (req, res) => {
+    const branch = req.query.branch;
+    if (usePostgres && pgDb) {
+        try {
+            const data = {};
+            for (const table of ALLOWED_TABLES) {
+                data[table] = await pgDb.selectTable(table, branch, BRANCH_TABLES);
+            }
+            return res.json(data);
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
     const data = {};
     const tables = ALLOWED_TABLES;
-    const branch = req.query.branch;
     let completed = 0;
     tables.forEach(table => {
         let sql = "SELECT * FROM " + table;
@@ -583,8 +653,17 @@ app.get("/api/sync", (req, res) => {
     });
 });
 
-app.post("/api/clearAll", (req, res) => {
+app.post("/api/clearAll", async (req, res) => {
     const tables = [...ALLOWED_TABLES, "kv_store"];
+    if (usePostgres && pgDb) {
+        try {
+            await pgDb.clearAll(tables);
+            console.log("تم تفريغ جميع البيانات من القاعدة السحابية");
+            return res.json({ success: true });
+        } catch (err) {
+            return res.status(500).json({ success: false, error: err.message });
+        }
+    }
     db.serialize(() => {
         db.run("BEGIN TRANSACTION");
         tables.forEach(table => db.run("DELETE FROM " + table));
@@ -594,6 +673,71 @@ app.post("/api/clearAll", (req, res) => {
             res.json({ success: true });
         });
     });
+});
+
+// Upload / Migrate Local Device Data (Tables + KV Store) to Cloud/Active Database
+app.post("/api/migration/upload-local", async (req, res) => {
+    try {
+        const { tables = {}, kvStore = {}, branches } = req.body || {};
+        let uploadedRows = 0;
+        let uploadedKvKeys = 0;
+
+        for (const [tableName, rows] of Object.entries(tables)) {
+            if (!ALLOWED_TABLES.includes(tableName) || !Array.isArray(rows)) continue;
+            for (const row of rows) {
+                if (!row || !row.id) continue;
+                if (usePostgres && pgDb) {
+                    await pgDb.upsertRow(tableName, row);
+                } else {
+                    const cols = getTableColumns(tableName);
+                    const placeholders = cols.map(() => "?").join(",");
+                    const sql = `INSERT OR REPLACE INTO ${tableName} (${cols.join(",")}) VALUES (${placeholders})`;
+                    await new Promise((resolve, reject) => {
+                        db.run(sql, getRowValues(tableName, row), (err) => (err ? reject(err) : resolve()));
+                    });
+                }
+                uploadedRows++;
+            }
+        }
+
+        for (const [kvKey, kvVal] of Object.entries(kvStore)) {
+            if (!kvKey) continue;
+            if (usePostgres && pgDb) {
+                await pgDb.setKv(kvKey, kvVal);
+            } else {
+                const valueStr = JSON.stringify(kvVal);
+                await new Promise((resolve, reject) => {
+                    db.run(
+                        "INSERT INTO kv_store (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        [kvKey, valueStr],
+                        (err) => (err ? reject(err) : resolve())
+                    );
+                });
+            }
+            uploadedKvKeys++;
+        }
+
+        if (usePostgres && pgDb && Array.isArray(branches)) {
+            for (const b of branches) {
+                if (!b || !b.id || !b.name) continue;
+                await pgDb.pool.query(
+                    `INSERT INTO branches (id, name, "isActive") VALUES ($1, $2, true)
+                     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+                    [b.id, b.name]
+                );
+            }
+        }
+
+        res.json({
+            success: true,
+            database: usePostgres ? "supabase" : "sqlite",
+            uploadedRows,
+            uploadedKvKeys
+        });
+    } catch (err) {
+        console.error("خطأ أثناء رفع البيانات المحلية:", err);
+        res.status(500).json({ success: false, error: err.message });
+    }
 });
 
 // --- Database Backup & Restore Points API ---
@@ -674,11 +818,20 @@ app.post("/api/backup/restore-snapshot", (req, res) => {
 });
 
 // Generic Table CRUD with Branch Support & Automated Mirroring
-app.get("/api/:table", (req, res) => {
+app.get("/api/:table", async (req, res) => {
     const table = req.params.table;
     if (!ALLOWED_TABLES.includes(table)) return res.status(400).json({ error: "Invalid table" });
-    
+
     const branch = req.query.branch;
+    if (usePostgres && pgDb) {
+        try {
+            const rows = await pgDb.selectTable(table, branch, BRANCH_TABLES);
+            return res.json(rows);
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
     let sql = "SELECT * FROM " + table;
     let params = [];
 
@@ -699,7 +852,7 @@ app.get("/api/:table", (req, res) => {
     });
 });
 
-app.post("/api/:table", (req, res) => {
+app.post("/api/:table", async (req, res) => {
     const table = req.params.table;
     if (!ALLOWED_TABLES.includes(table)) return res.status(400).json({ error: "Invalid table" });
     const data = req.body;
@@ -728,13 +881,50 @@ app.post("/api/:table", (req, res) => {
         }
     }
 
-    const cols = getTableColumns(table);
-    const placeholders = cols.map(() => "?").join(",");
-    const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(",")}) VALUES (${placeholders})`;
-
     // 3. Collision Protection: Check if this ID already belongs to a DIFFERENT entity
     const partnerCol = (table.includes('purchase') || table.includes('supplier')) ? 'supplierId' : 'customerId';
     const isPartnerTable = ['purchase_invoices', 'sales_invoices', 'customer_payments', 'supplier_payments'].includes(table);
+
+    if (usePostgres && pgDb) {
+        try {
+            if (table === "journal_entries" && data.id) {
+                const existing = await pgDb.getById("journal_entries", data.id);
+                if (existing && existing.id === data.id) {
+                    const existingLines = JSON.stringify(existing.lines || []);
+                    const incomingLines = typeof data.lines === 'string' ? data.lines : JSON.stringify(data.lines || []);
+                    if (existing.description !== data.description || existingLines !== incomingLines) {
+                        data.id = `${data.id}-${Date.now().toString().slice(-4)}-${Math.random().toString(36).substring(2, 6)}`;
+                    }
+                }
+            } else if (isPartnerTable && data[partnerCol]) {
+                const existing = await pgDb.getById(table, data.id);
+                if (existing && existing[partnerCol] && existing[partnerCol] !== data[partnerCol]) {
+                    data.id = `${data.id}-${Date.now().toString().slice(-4)}`;
+                }
+            }
+
+            await pgDb.upsertRow(table, data);
+
+            if (table === "sales_invoices") {
+                mirrorSalesToPurchase(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "treasury_transfers") {
+                mirrorTreasuryTransfer(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "supplier_payments") {
+                mirrorSupplierPayment(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "customer_payments") {
+                mirrorCustomerPayment(data, data.branchId || req.query.branch || 'main');
+            }
+
+            return res.json({ success: true, id: data.id });
+        } catch (err) {
+            console.error(`Error inserting into ${table} (Supabase):`, err);
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
+    const cols = getTableColumns(table);
+    const placeholders = cols.map(() => "?").join(",");
+    const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(",")}) VALUES (${placeholders})`;
 
     const executeInsert = () => {
         db.run(sql, getRowValues(table, data), function(err) {
@@ -782,7 +972,7 @@ app.post("/api/:table", (req, res) => {
     }
 });
 
-app.put("/api/:table/:id", (req, res) => {
+app.put("/api/:table/:id", async (req, res) => {
     const table = req.params.table;
     const id = req.params.id;
     if (!ALLOWED_TABLES.includes(table)) return res.status(400).json({ error: "Invalid table" });
@@ -802,6 +992,25 @@ app.put("/api/:table/:id", (req, res) => {
             return res.status(400).json({ 
                 error: `قيد اليومية غير متوازن! إجمالي المدين (${sumDebit.toFixed(2)}) لا يتساوى مع إجمالي الدائن (${sumCredit.toFixed(2)})` 
             });
+        }
+    }
+
+    if (usePostgres && pgDb) {
+        try {
+            await pgDb.updateRowById(table, id, data);
+            if (table === "sales_invoices") {
+                mirrorSalesToPurchase(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "treasury_transfers") {
+                mirrorTreasuryTransfer(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "supplier_payments") {
+                mirrorSupplierPayment(data, data.branchId || req.query.branch || 'main');
+            } else if (table === "customer_payments") {
+                mirrorCustomerPayment(data, data.branchId || req.query.branch || 'main');
+            }
+            return res.json({ success: true, id: data.id || id });
+        } catch (err) {
+            console.error(`Error updating in ${table} (Supabase):`, err);
+            return res.status(500).json({ error: err.message });
         }
     }
 
@@ -831,10 +1040,20 @@ app.put("/api/:table/:id", (req, res) => {
     });
 });
 
-app.delete("/api/:table/:id", (req, res) => {
+app.delete("/api/:table/:id", async (req, res) => {
     const table = req.params.table;
     const id = req.params.id;
     if (!ALLOWED_TABLES.includes(table)) return res.status(400).json({ error: "Invalid table" });
+
+    if (usePostgres && pgDb) {
+        try {
+            const deleted = await pgDb.deleteById(table, id);
+            return res.json({ success: true, deleted });
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+
     db.run("DELETE FROM " + table + " WHERE id = ?", [id], function(err) {
         if (err) return res.status(500).json({ error: err.message });
         
@@ -991,6 +1210,9 @@ app.listen(PORT, () => {
     console.log("الخادم يعمل على المنفذ " + PORT);
 });
 
-process.on("SIGINT", () => {
+process.on("SIGINT", async () => {
+    if (pgDb) {
+        try { await pgDb.close(); } catch (e) {}
+    }
     db.close(() => { process.exit(0); });
 });

@@ -20,6 +20,8 @@ release/
 *.local
 .env
 .env.*
+!.env.example
+!server/.env.example
 
 # SQLite temporary & lock files
 *.db-wal
