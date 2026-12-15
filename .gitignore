@@ -18,6 +18,8 @@ dist-electron*/
 dist-electron/
 release/
 *.local
+.env
+.env.*
 
 # SQLite temporary & lock files
 *.db-wal
