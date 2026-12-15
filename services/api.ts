@@ -116,13 +116,10 @@ class ApiService {
                 tableNames.map(async (tbl) => {
                     let q = client.from(tbl).select('*');
                     if (pathPart === '/api/sync' && branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(tbl)) {
-                        if (branch === 'main') {
-                            q = q.or('branchId.eq.main,branchId.is.null');
-                        } else {
-                            q = q.eq('branchId', branch);
-                        }
+                        q = q.eq('branchId', branch);
                     }
                     const { data, error } = await q;
+                    if (error) console.warn(`Supabase sync error (${tbl}):`, error.message);
                     allTables[tbl] = error ? [] : (data || []);
                 })
             );
@@ -155,11 +152,7 @@ class ApiService {
         if (method === 'GET') {
             let q = client.from(table).select('*');
             if (branch && branch !== 'all' && BRANCH_SCOPED_TABLES.has(table)) {
-                if (branch === 'main') {
-                    q = q.or('branchId.eq.main,branchId.is.null');
-                } else {
-                    q = q.eq('branchId', branch);
-                }
+                q = q.eq('branchId', branch);
             }
             const { data, error } = await q;
             if (error) throw new Error(error.message);

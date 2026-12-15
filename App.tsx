@@ -138,7 +138,9 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
                     setData(serverData);
                     window.localStorage.setItem(key, serverStr);
                 }
-            }).catch(() => {});
+            }).catch((err) => {
+                console.warn(`Sync fetch error (${tableName}):`, err?.message || err);
+            });
         };
 
         fetchServer();
