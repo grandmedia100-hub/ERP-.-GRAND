@@ -184,6 +184,7 @@ CREATE TABLE IF NOT EXISTS sales_invoices (
     notes TEXT,
     items JSONB NOT NULL DEFAULT '[]'::jsonb,
     "paymentSchedule" JSONB DEFAULT '[]'::jsonb,
+    "printOptions" JSONB,
     "isIntercompany" BOOLEAN DEFAULT false,
     "targetBranchId" TEXT,
     "branchId" TEXT NOT NULL DEFAULT 'main'

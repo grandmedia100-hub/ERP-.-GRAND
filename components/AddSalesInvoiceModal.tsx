@@ -1,7 +1,33 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import type { Customer, Product, InvoiceItem, SalesInvoice, PaymentInstallment } from '../types.ts';
+import type { Customer, Product, InvoiceItem, SalesInvoice, PaymentInstallment, SalesInvoicePrintOptions } from '../types.ts';
 import AlertModal from './AlertModal.tsx';
+
+const DEFAULT_PRINT_OPTIONS: Required<SalesInvoicePrintOptions> = {
+    showHeader: true,
+    showCustomerDetails: true,
+    showJobOrder: true,
+    showItemCode: true,
+    showSpecifications: true,
+    showInvoiceTotal: true,
+    showPreviousBalance: true,
+    showRemainingBalance: true,
+    showNotes: true,
+    showFooter: true,
+};
+
+const PRINT_OPTION_ITEMS: Array<{ key: keyof SalesInvoicePrintOptions; label: string }> = [
+    { key: 'showHeader', label: 'ترويسة الشركة والشعار' },
+    { key: 'showCustomerDetails', label: 'بيانات العميل والتاريخ' },
+    { key: 'showJobOrder', label: 'رقم أمر الشغل' },
+    { key: 'showItemCode', label: 'عمود كود الصنف' },
+    { key: 'showSpecifications', label: 'الوصف والمواصفات' },
+    { key: 'showInvoiceTotal', label: 'إجمالي الفاتورة' },
+    { key: 'showPreviousBalance', label: 'الرصيد السابق' },
+    { key: 'showRemainingBalance', label: 'إجمالي المستحق / المتبقي' },
+    { key: 'showNotes', label: 'الملاحظات' },
+    { key: 'showFooter', label: 'تذييل العنوان والهاتف' },
+];
 
 interface AddSalesInvoiceModalProps {
     onClose: () => void;
@@ -31,6 +57,7 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
     // Payment Schedule State
     const [schedule, setSchedule] = useState<PaymentInstallment[]>([]);
     const [showSchedule, setShowSchedule] = useState(false);
+    const [printOptions, setPrintOptions] = useState<Required<SalesInvoicePrintOptions>>(DEFAULT_PRINT_OPTIONS);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     // Alert State
@@ -70,6 +97,7 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             setDiscountType(invoiceToEdit.discountType || 'percentage');
             setIsIntercompany(!!invoiceToEdit.isIntercompany);
             setTargetBranchId(invoiceToEdit.targetBranchId || '');
+            setPrintOptions({ ...DEFAULT_PRINT_OPTIONS, ...(invoiceToEdit.printOptions || {}) });
             // Set search term for customer
             const customer = customers.find(c => c.id === invoiceToEdit.customerId);
             setCustomerSearchTerm(customer ? customer.name : (invoiceToEdit.customerName || ''));
@@ -88,6 +116,7 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             setCustomerSearchTerm('');
             setIsIntercompany(false);
             setTargetBranchId('');
+            setPrintOptions(DEFAULT_PRINT_OPTIONS);
         }
     }, [invoiceToEdit, isEditing, customers]);
 
@@ -377,6 +406,7 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             paymentMethod,
             notes,
             paymentSchedule: schedule,
+            printOptions,
             invoiceType: invoiceToEdit?.invoiceType || 'sale',
             isIntercompany,
             targetBranchId: isIntercompany ? targetBranchId : undefined
@@ -695,6 +725,57 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
                                 <span className="font-bold text-gray-800">الصافي:</span>
                                 <span className="font-bold text-blue-600">{total.toLocaleString('en-US')} ج.م</span>
                             </div>
+                        </div>
+                    </div>
+
+                    {/* Visibility Controls for Print / PDF / Image Export */}
+                    <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/80 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                    <span>🖨️</span>
+                                    <span>التحكم في عناصر الفاتورة عند التصدير (طباعة / PDF / صورة)</span>
+                                </h3>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                    اضغط على أي عنصر لإظهاره أو إخفائه في النسخة المطبوعة أو المصدرة كـ PDF أو صورة.
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPrintOptions({ ...DEFAULT_PRINT_OPTIONS })}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 transition-colors"
+                                >
+                                    👁️ إظهار الكل
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPrintOptions(prev => ({ ...prev, showPreviousBalance: false, showRemainingBalance: false }))}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 transition-colors"
+                                >
+                                    🙈 إخفاء الرصيد السابق والمتبقي
+                                </button>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                            {PRINT_OPTION_ITEMS.map(({ key, label }) => {
+                                const isVisible = printOptions[key] !== false;
+                                return (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        onClick={() => setPrintOptions(prev => ({ ...prev, [key]: !isVisible }))}
+                                        className={`flex items-center justify-between gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-all ${
+                                            isVisible
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 shadow-xs'
+                                                : 'bg-white border-slate-200 text-slate-400 hover:bg-slate-100 line-through'
+                                        }`}
+                                    >
+                                        <span className="truncate">{label}</span>
+                                        <span className="shrink-0">{isVisible ? '👁️' : '🙈'}</span>
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
 

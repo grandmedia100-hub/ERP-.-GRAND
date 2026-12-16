@@ -322,6 +322,19 @@ export interface PurchaseInvoice {
   sourceBranchId?: string;
 }
 
+export interface SalesInvoicePrintOptions {
+  showHeader?: boolean;
+  showCustomerDetails?: boolean;
+  showJobOrder?: boolean;
+  showItemCode?: boolean;
+  showSpecifications?: boolean;
+  showInvoiceTotal?: boolean;
+  showPreviousBalance?: boolean;
+  showRemainingBalance?: boolean;
+  showNotes?: boolean;
+  showFooter?: boolean;
+}
+
 export interface SalesInvoice {
   id: string;
   customerId: string;
@@ -339,6 +352,7 @@ export interface SalesInvoice {
   invoiceType?: 'sale' | 'return'; // New field for returns
   notes?: string;
   paymentSchedule?: PaymentInstallment[]; // Payment Plan
+  printOptions?: SalesInvoicePrintOptions;
   status: 'active' | 'voided'; // New field for immutable invoices
   branchId?: string;
   isIntercompany?: boolean;

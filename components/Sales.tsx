@@ -514,6 +514,19 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
       ? JSON.parse(companyInfoString)
       : { name: 'شركتك', address: 'عنوانك', phone: 'هاتفك', logo: '' };
 
+    const opts = {
+      showHeader: invoice.printOptions?.showHeader !== false,
+      showCustomerDetails: invoice.printOptions?.showCustomerDetails !== false,
+      showJobOrder: invoice.printOptions?.showJobOrder !== false,
+      showItemCode: invoice.printOptions?.showItemCode !== false,
+      showSpecifications: invoice.printOptions?.showSpecifications !== false,
+      showInvoiceTotal: invoice.printOptions?.showInvoiceTotal !== false,
+      showPreviousBalance: invoice.printOptions?.showPreviousBalance !== false,
+      showRemainingBalance: invoice.printOptions?.showRemainingBalance !== false,
+      showNotes: invoice.printOptions?.showNotes !== false,
+      showFooter: invoice.printOptions?.showFooter !== false,
+    };
+
     // Calculate Balances
     const customer = customers.find(c => c.id === invoice.customerId);
     const custInvoices = invoices.filter(i => i.customerId === invoice.customerId && i.status !== 'voided');
@@ -529,151 +542,322 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
       invoice.items.map(i => i.productId).find(p => p && p.startsWith('PRNT-'))?.replace('PRNT-', '') ||
       '';
 
+    const toggleDefs = [
+      { key: 'showHeader', cls: 'sec-header', label: 'الشعار واسم الشركة' },
+      { key: 'showCustomerDetails', cls: 'sec-customer', label: 'بيانات العميل' },
+      { key: 'showJobOrder', cls: 'sec-job', label: 'أمر الشغل' },
+      { key: 'showItemCode', cls: 'col-code', label: 'كود الصنف' },
+      { key: 'showSpecifications', cls: 'sec-specs', label: 'المواصفات' },
+      { key: 'showInvoiceTotal', cls: 'sec-total', label: 'إجمالي الفاتورة' },
+      { key: 'showPreviousBalance', cls: 'sec-prevbal', label: 'الرصيد السابق' },
+      { key: 'showRemainingBalance', cls: 'sec-rembal', label: 'المستحق / المتبقي' },
+      { key: 'showNotes', cls: 'sec-notes', label: 'الملاحظات' },
+      { key: 'showFooter', cls: 'sec-footer', label: 'التذييل' },
+    ];
+
     const printContent = `
-      <html>
+      <!DOCTYPE html>
+      <html dir="rtl" lang="ar">
         <head>
+          <meta charset="UTF-8">
           <title>فاتورة مبيعات ${invoice.id}</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
           <style>
-            @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
+            * {
+              box-sizing: border-box;
+              letter-spacing: normal !important;
+              word-spacing: normal !important;
+            }
             body { 
-              font-family: 'Cairo', sans-serif; 
+              font-family: 'Cairo', 'Tajawal', Tahoma, Arial, sans-serif; 
               direction: rtl; 
               margin: 0; 
-              padding: 20px; 
-              background-color: white; 
+              padding: 0; 
+              background-color: #525659; 
               position: relative;
-              min-height: 95vh;
+              min-height: 100vh;
+            }
+            .no-print-bar {
+              position: sticky;
+              top: 0;
+              z-index: 99999;
+              background: #0f172a;
+              color: #ffffff;
+              padding: 10px 16px;
+              box-shadow: 0 4px 15px rgba(0,0,0,0.35);
+              font-family: 'Cairo', sans-serif;
+            }
+            .bar-top {
+              display: flex;
+              flex-wrap: wrap;
+              justify-content: space-between;
+              align-items: center;
+              gap: 10px;
+              margin-bottom: 8px;
+            }
+            .bar-title { font-size: 13px; font-weight: 700; color: #f8fafc; }
+            .bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+            .bar-btn {
+              display: inline-flex; align-items: center; gap: 6px;
+              padding: 6px 12px; border-radius: 8px; font-size: 12px;
+              font-weight: 700; font-family: inherit; cursor: pointer; border: none;
+            }
+            .bar-btn-print { background: #2563eb; color: #fff; }
+            .bar-btn-png { background: #059669; color: #fff; }
+            .bar-btn-jpeg { background: #475569; color: #fff; }
+            .bar-btn-close { background: rgba(255,255,255,0.12); color: #e2e8f0; }
+            .bar-toggles {
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              gap: 6px;
+              padding-top: 8px;
+              border-top: 1px solid rgba(255,255,255,0.12);
+            }
+            .toggle-pill {
+              display: inline-flex;
+              align-items: center;
+              gap: 4px;
+              padding: 3px 9px;
+              border-radius: 999px;
+              font-size: 11px;
+              font-weight: 700;
+              font-family: inherit;
+              cursor: pointer;
+              border: 1px solid;
+              transition: all 0.15s ease;
+            }
+            .toggle-pill.active {
+              background: rgba(16, 185, 129, 0.2);
+              color: #6ee7b7;
+              border-color: rgba(16, 185, 129, 0.5);
+            }
+            .toggle-pill.hidden-item {
+              background: rgba(148, 163, 184, 0.12);
+              color: #94a3b8;
+              border-color: rgba(148, 163, 184, 0.25);
+              text-decoration: line-through;
+            }
+            .page-capture {
+              max-width: 820px;
+              margin: 18px auto;
+              background: #ffffff;
+              padding: 24px 28px;
+              box-shadow: 0 8px 25px rgba(0,0,0,0.35);
+              display: flex;
+              flex-direction: column;
+              min-height: 270mm;
             }
             .invoice-box { 
-              max-width: 800px; 
-              margin: auto; 
-              padding: 20px; 
-              padding-bottom: 100px; /* Space for footer */
+              flex: 1;
             }
             .header { 
               display: flex; 
               justify-content: space-between; 
               align-items: center; 
-              margin-bottom: 30px; 
-              padding-bottom: 20px; 
+              margin-bottom: 24px; 
+              padding-bottom: 16px; 
               border-bottom: 3px solid ${isGrayscale ? '#000' : '#007bff'}; 
             }
             .header > div { flex: 1; }
             .company-logo { text-align: right; }
-            .company-logo img { max-width: 200px; max-height: 120px; object-fit: contain; ${isGrayscale ? 'filter: grayscale(100%);' : ''} }
+            .company-logo img { max-width: 180px; max-height: 100px; object-fit: contain; ${isGrayscale ? 'filter: grayscale(100%);' : ''} }
             .invoice-title-container { text-align: center; }
-            .invoice-title-container h2 { margin: 0; color: ${isGrayscale ? '#000' : '#333'}; font-size: 28px; font-weight: 700; }
-            .invoice-title-container span { display: block; margin-top: 5px; font-size: 16px; color: ${isGrayscale ? '#000' : '#666'}; }
+            .invoice-title-container h2 { margin: 0; color: ${isGrayscale ? '#000' : '#333'}; font-size: 26px; font-weight: 700; }
+            .invoice-title-container span { display: block; margin-top: 4px; font-size: 15px; color: ${isGrayscale ? '#000' : '#666'}; }
             .company-name { text-align: left; }
-            .company-name h1 { margin: 0; color: ${isGrayscale ? '#000' : '#007bff'}; font-size: 32px; font-weight: 800; }
-            .invoice-details { display: flex; justify-content: space-between; margin-bottom: 20px; background: ${isGrayscale ? '#fff' : '#f8f9fa'}; p-2; rounded: 8px; border: ${isGrayscale ? '1px solid #000' : '1px solid #eee'}; padding: 15px; }
-            table { width: 100%; text-align: right; border-collapse: collapse; margin-bottom: 20px; }
-            table th { background-color: ${isGrayscale ? '#fff' : '#007bff'}; color: ${isGrayscale ? '#000' : 'white'}; padding: 10px; border: ${isGrayscale ? '1px solid #000' : '1px solid #007bff'}; font-weight: bold; border-bottom: ${isGrayscale ? '2px solid #000' : '1px solid #007bff'}; }
+            .company-name h1 { margin: 0; color: ${isGrayscale ? '#000' : '#007bff'}; font-size: 28px; font-weight: 800; }
+            .invoice-details { display: flex; justify-content: space-between; margin-bottom: 18px; background: ${isGrayscale ? '#fff' : '#f8f9fa'}; border-radius: 8px; border: ${isGrayscale ? '1px solid #000' : '1px solid #eee'}; padding: 14px; }
+            table { width: 100%; text-align: right; border-collapse: collapse; margin-bottom: 18px; }
+            table th { background-color: ${isGrayscale ? '#fff' : '#007bff'}; color: ${isGrayscale ? '#000' : 'white'}; padding: 9px; border: ${isGrayscale ? '1px solid #000' : '1px solid #007bff'}; font-weight: bold; border-bottom: ${isGrayscale ? '2px solid #000' : '1px solid #007bff'}; }
             table td { padding: 8px; border: ${isGrayscale ? '1px solid #000' : '1px solid #ddd'}; color: ${isGrayscale ? '#000' : 'inherit'}; }
-            .totals-container { display: flex; justify-content: flex-end; margin-top: 20px; }
-            .totals-table { width: 300px; border: ${isGrayscale ? '2px solid #000' : '2px solid #ddd'}; }
+            .totals-container { display: flex; justify-content: flex-end; margin-top: 16px; }
+            .totals-table { width: 310px; border: ${isGrayscale ? '2px solid #000' : '2px solid #ddd'}; }
             .totals-table td { padding: 8px; border-bottom: ${isGrayscale ? '1px solid #000' : '1px solid #ddd'}; }
             .totals-table .label { font-weight: bold; background-color: ${isGrayscale ? '#fff' : '#f1f1f1'}; color: ${isGrayscale ? '#000' : 'inherit'}; }
             .totals-table .final-total { background-color: ${isGrayscale ? '#fff' : '#007bff'}; color: ${isGrayscale ? '#000' : 'white'}; font-weight: bold; font-size: 1.1em; border-top: ${isGrayscale ? '2px solid #000' : 'none'}; }
-            .notes-section { margin-top: 20px; padding: 10px; border: ${isGrayscale ? '1px solid #000' : '1px solid #eee'}; background-color: ${isGrayscale ? '#fff' : '#fffde7'}; border-radius: 5px; color: ${isGrayscale ? '#000' : 'inherit'}; }
+            .notes-section { margin-top: 16px; padding: 10px; border: ${isGrayscale ? '1px solid #000' : '1px solid #eee'}; background-color: ${isGrayscale ? '#fff' : '#fffde7'}; border-radius: 5px; color: ${isGrayscale ? '#000' : 'inherit'}; }
             .footer { 
-              position: fixed; 
-              bottom: 0; 
-              left: 0; 
-              right: 0; 
+              margin-top: auto;
               text-align: center; 
               border-top: 2px solid ${isGrayscale ? '#000' : '#ddd'}; 
-              padding: 20px; 
+              padding-top: 14px; 
               background-color: white;
-              font-size: 16px;
+              font-size: 14px;
               color: ${isGrayscale ? '#000' : '#333'};
               font-weight: bold;
+            }
+            .is-hidden { display: none !important; }
+            @media print {
+              .no-print-bar, .no-print-bar * { display: none !important; visibility: hidden !important; height: 0 !important; padding: 0 !important; margin: 0 !important; }
+              body { background: white !important; }
+              .page-capture { margin: 0 !important; box-shadow: none !important; padding: 10mm !important; max-width: 100% !important; min-height: 96vh !important; }
             }
           </style>
         </head>
         <body>
-          <div class="invoice-box">
-             <div class="header">
-              <div class="company-logo">
-                ${companyInfo.logo ? `<img src="${companyInfo.logo}" alt="Company Logo">` : ''}
-              </div>
-              <div class="invoice-title-container">
-                <h2>فاتورة مبيعات</h2>
-                <span>#${invoice.id}</span>
-              </div>
-              <div class="company-name">
-                <h1>${companyInfo.name}</h1>
+          <div class="no-print-bar">
+            <div class="bar-top">
+              <div class="bar-title">📄 فاتورة مبيعات #${invoice.id} - ${invoice.customerName}</div>
+              <div class="bar-actions">
+                <button type="button" onclick="window.print()" class="bar-btn bar-btn-print">🖨️ طباعة / حفظ PDF</button>
+                <button type="button" onclick="downloadInvoiceImage('png', this)" class="bar-btn bar-btn-png">🖼️ حفظ كصورة (PNG)</button>
+                <button type="button" onclick="downloadInvoiceImage('jpeg', this)" class="bar-btn bar-btn-jpeg">📷 حفظ صورة (JPEG)</button>
+                <button type="button" onclick="window.close()" class="bar-btn bar-btn-close">✕ إغلاق</button>
               </div>
             </div>
-             <div class="invoice-details">
-              <div>
-                <strong>فاتورة إلى السيد/السادة:</strong><br>
-                <span style="font-size: 1.2em;">${invoice.customerName}</span>
-                ${invoice.companyName ? `<br><span>شركة: ${invoice.companyName}</span>` : ''}
-              </div>
-              <div style="text-align: left; line-height: 1.5;">
-                <strong>التاريخ:</strong> ${invoice.date}<br>
-                ${jobOrderCode ? `<strong>رقم أمر الشغل:</strong> <span style="font-family: monospace; font-weight: bold; color: #1e40af;">${jobOrderCode}</span><br>` : ''}
-                <strong>طريقة السداد:</strong> ${invoice.paymentMethod}
-              </div>
+            <div class="bar-toggles">
+              <span style="font-size:11px; color:#94a3b8; margin-left:4px;">إظهار/إخفاء العناصر:</span>
+              ${toggleDefs.map(t => {
+                const active = (opts as any)[t.key] !== false;
+                return `<button type="button" data-target="${t.cls}" onclick="toggleSection(this, '${t.cls}')" class="toggle-pill ${active ? 'active' : 'hidden-item'}"><span>${active ? '👁️' : '🙈'}</span><span>${t.label}</span></button>`;
+              }).join('')}
             </div>
-            <table>
-              <thead>
-                <tr>
-                  <th style="width: 5%; text-align: center;">#</th>
-                  <th style="width: 15%; text-align: center;">كود الصنف</th>
-                  <th>الصنف والمواصفات</th>
-                  <th style="width: 12%; text-align: center;">الكمية</th>
-                  <th style="width: 15%; text-align: center;">السعر</th>
-                  <th style="width: 18%; text-align: center;">الإجمالي</th>
-                </tr>
-              </thead>
-              <tbody>
-                 ${invoice.items.map((item, index) => {
-                  const itemCode = item.productCode || item.sku || (item.productId && !item.productId.startsWith('MANUAL') ? item.productId : '');
-                  const cleanProductName = item.productName.replace(/\s*\(أمر شغل\s+JOB-[^)]+\)/, '');
-                  return `
+          </div>
+
+          <div class="page-capture" id="invoice-capture-area">
+            <div class="invoice-box">
+              <div class="header sec-header ${opts.showHeader ? '' : 'is-hidden'}">
+                <div class="company-logo">
+                  ${companyInfo.logo ? `<img src="${companyInfo.logo}" alt="Company Logo">` : ''}
+                </div>
+                <div class="invoice-title-container">
+                  <h2>فاتورة مبيعات</h2>
+                  <span>#${invoice.id}</span>
+                </div>
+                <div class="company-name">
+                  <h1>${companyInfo.name}</h1>
+                </div>
+              </div>
+              <div class="invoice-details sec-customer ${opts.showCustomerDetails ? '' : 'is-hidden'}">
+                <div>
+                  <strong>فاتورة إلى السيد/السادة:</strong><br>
+                  <span style="font-size: 1.2em;">${invoice.customerName}</span>
+                  ${invoice.companyName ? `<br><span>شركة: ${invoice.companyName}</span>` : ''}
+                </div>
+                <div style="text-align: left; line-height: 1.5;">
+                  <strong>التاريخ:</strong> ${invoice.date}<br>
+                  ${jobOrderCode ? `<span class="sec-job ${opts.showJobOrder ? '' : 'is-hidden'}"><strong>رقم أمر الشغل:</strong> <span style="font-family: monospace; font-weight: bold; color: #1e40af;">${jobOrderCode}</span><br></span>` : ''}
+                  <strong>طريقة السداد:</strong> ${invoice.paymentMethod}
+                </div>
+              </div>
+              <table>
+                <thead>
                   <tr>
-                    <td style="text-align: center;">${index + 1}</td>
-                    <td style="text-align: center; font-family: monospace; font-size: 12px; color: ${isGrayscale ? '#000' : '#374151'}; font-weight: 600;">${itemCode || '-'}</td>
-                    <td>
-                      <strong>${cleanProductName}</strong>
-                      ${item.description ? `<div style="font-size: 11px; color: ${isGrayscale ? '#000' : '#666'}; margin-top: 1px;">${item.description}</div>` : ''}
-                      ${item.specifications ? `<div style="font-size: 10px; color: #166534; background: #f0fdf4; padding: 2px 6px; border-radius: 4px; margin-top: 3px; border-right: 2px solid #22c55e; line-height: 1.3;"><strong>المواصفات:</strong> ${item.specifications}</div>` : ''}
-                    </td>
-                    <td style="text-align: center;">${item.quantity.toLocaleString('en-US')} ${item.unit || ''}</td>
-                    <td style="text-align: center;">${item.price.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
-                    <td style="text-align: center; font-weight: bold;">${item.total.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                    <th style="width: 5%; text-align: center;">#</th>
+                    <th class="col-code ${opts.showItemCode ? '' : 'is-hidden'}" style="width: 15%; text-align: center;">كود الصنف</th>
+                    <th>الصنف والمواصفات</th>
+                    <th style="width: 12%; text-align: center;">الكمية</th>
+                    <th style="width: 15%; text-align: center;">السعر</th>
+                    <th style="width: 18%; text-align: center;">الإجمالي</th>
                   </tr>
-                `;}).join('')}
-              </tbody>
-            </table>
-            <div class="totals-container">
-                <table class="totals-table">
+                </thead>
+                <tbody>
+                  ${invoice.items.map((item, index) => {
+                    const itemCode = item.productCode || item.sku || (item.productId && !item.productId.startsWith('MANUAL') ? item.productId : '');
+                    const cleanProductName = item.productName.replace(/\s*\(أمر شغل\s+JOB-[^)]+\)/, '');
+                    return `
                     <tr>
-                        <td class="label">إجمالي الفاتورة:</td>
-                        <td>${invoice.total.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                      <td style="text-align: center;">${index + 1}</td>
+                      <td class="col-code ${opts.showItemCode ? '' : 'is-hidden'}" style="text-align: center; font-family: monospace; font-size: 12px; color: ${isGrayscale ? '#000' : '#374151'}; font-weight: 600;">${itemCode || '-'}</td>
+                      <td>
+                        <strong>${cleanProductName}</strong>
+                        ${item.description ? `<div class="sec-specs ${opts.showSpecifications ? '' : 'is-hidden'}" style="font-size: 11px; color: ${isGrayscale ? '#000' : '#666'}; margin-top: 1px;">${item.description}</div>` : ''}
+                        ${item.specifications ? `<div class="sec-specs ${opts.showSpecifications ? '' : 'is-hidden'}" style="font-size: 10px; color: #166534; background: #f0fdf4; padding: 2px 6px; border-radius: 4px; margin-top: 3px; border-right: 2px solid #22c55e; line-height: 1.3;"><strong>المواصفات:</strong> ${item.specifications}</div>` : ''}
+                      </td>
+                      <td style="text-align: center;">${item.quantity.toLocaleString('en-US')} ${item.unit || ''}</td>
+                      <td style="text-align: center;">${item.price.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                      <td style="text-align: center; font-weight: bold;">${item.total.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
                     </tr>
-                    <tr>
-                        <td class="label">الرصيد السابق:</td>
-                        <td>${previousBalance.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
-                    </tr>
-                    <tr class="final-total">
-                        <td>إجمالي المستحق:</td>
-                        <td>${currentGlobalBalance.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
-                    </tr>
-                </table>
-            </div>
-            ${invoice.notes ? `
-              <div class="notes-section">
-                <strong>ملاحظات:</strong><br>
-                ${invoice.notes.replace(/\n/g, '<br>')}
+                  `;}).join('')}
+                </tbody>
+              </table>
+              <div class="totals-container">
+                  <table class="totals-table">
+                      <tr class="sec-total ${opts.showInvoiceTotal ? '' : 'is-hidden'}">
+                          <td class="label">إجمالي الفاتورة:</td>
+                          <td>${invoice.total.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                      </tr>
+                      <tr class="sec-prevbal ${opts.showPreviousBalance ? '' : 'is-hidden'}">
+                          <td class="label">الرصيد السابق:</td>
+                          <td>${previousBalance.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                      </tr>
+                      <tr class="final-total sec-rembal ${opts.showRemainingBalance ? '' : 'is-hidden'}">
+                          <td>إجمالي المستحق:</td>
+                          <td>${currentGlobalBalance.toLocaleString('en-US', { style: 'currency', currency: 'EGP' })}</td>
+                      </tr>
+                  </table>
               </div>
-            ` : ''}
+              ${invoice.notes ? `
+                <div class="notes-section sec-notes ${opts.showNotes ? '' : 'is-hidden'}">
+                  <strong>ملاحظات:</strong><br>
+                  ${invoice.notes.replace(/\n/g, '<br>')}
+                </div>
+              ` : ''}
+            </div>
+            <div class="footer sec-footer ${opts.showFooter ? '' : 'is-hidden'}">
+              <p style="margin: 0;">${companyInfo.address} - هاتف: ${companyInfo.phone}</p>
+            </div>
           </div>
-          <div class="footer">
-            <p style="margin: 0;">${companyInfo.address} - هاتف: ${companyInfo.phone}</p>
-          </div>
+
+          <script src="${window.location.origin}/html-to-image.js"></script>
+          <script>
+            function toggleSection(btn, cls) {
+              var els = document.querySelectorAll('.' + cls);
+              var isNowActive = !btn.classList.contains('active');
+              btn.classList.toggle('active', isNowActive);
+              btn.classList.toggle('hidden-item', !isNowActive);
+              btn.querySelector('span').textContent = isNowActive ? '👁️' : '🙈';
+              els.forEach(function(el) {
+                el.classList.toggle('is-hidden', !isNowActive);
+              });
+            }
+
+            function downloadInvoiceImage(format, btn) {
+              format = format || 'png';
+              var area = document.getElementById('invoice-capture-area');
+              if (!area || typeof htmlToImage === 'undefined') {
+                alert('جاري تحميل مكتبة الصور، حاول مرة أخرى بعد لحظة.');
+                return;
+              }
+              var originalHtml = btn ? btn.innerHTML : '';
+              if (btn) { btn.disabled = true; btn.innerHTML = '⏳ جاري التجهيز...'; }
+
+              var fontsReady = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+              fontsReady.then(function() {
+                setTimeout(function() {
+                  var opts = {
+                    pixelRatio: 3,
+                    backgroundColor: '#ffffff',
+                    width: area.offsetWidth,
+                    height: area.offsetHeight,
+                    style: { margin: '0', boxShadow: 'none' }
+                  };
+                  var p = format === 'jpeg'
+                    ? htmlToImage.toJpeg(area, Object.assign({}, opts, { quality: 0.98 }))
+                    : htmlToImage.toPng(area, opts);
+
+                  p.then(function(dataUrl) {
+                    var a = document.createElement('a');
+                    a.download = 'فاتورة_مبيعات_${invoice.id || 'invoice'}.' + format;
+                    a.href = dataUrl;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    if (btn) {
+                      btn.innerHTML = '✓ تم الحفظ';
+                      setTimeout(function() { btn.innerHTML = originalHtml; btn.disabled = false; }, 1800);
+                    }
+                  }).catch(function(err) {
+                    alert('خطأ أثناء حفظ الصورة: ' + err.message);
+                    if (btn) { btn.innerHTML = originalHtml; btn.disabled = false; }
+                  });
+                }, 150);
+              });
+            }
+          </script>
         </body>
       </html>
     `;
@@ -681,12 +865,6 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
     if (win) {
       win.document.write(printContent);
       win.document.close();
-      win.onload = () => {
-         setTimeout(() => {
-           win.focus();
-           win.print();
-         }, 500);
-      };
     }
   };
 

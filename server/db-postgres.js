@@ -4,7 +4,7 @@ const TABLE_COLUMNS = {
     products: ["id", "name", "category", "unit", "costPrice", "salePrice", "quantity", "minQuantity", "productType", "barcode", "branchId", "sku", "warehouseId", "warehouseName"],
     customers: ["id", "name", "phone", "address", "openingBalance", "creditLimit", "companyName", "branchId"],
     suppliers: ["id", "name", "phone", "address", "openingBalance", "companyName", "branchId"],
-    sales_invoices: ["id", "customerId", "customerName", "companyName", "date", "paymentMethod", "total", "invoiceType", "status", "notes", "items", "branchId"],
+    sales_invoices: ["id", "customerId", "customerName", "companyName", "date", "paymentMethod", "total", "invoiceType", "status", "notes", "items", "printOptions", "branchId"],
     purchase_invoices: ["id", "supplierId", "supplierName", "companyName", "date", "paymentMethod", "total", "invoiceType", "status", "notes", "items", "branchId"],
     customer_payments: ["id", "customerId", "customerName", "amount", "date", "treasuryAccount", "notes", "status", "branchId", "fee", "isIntercompany", "targetBranchId", "targetBranchName", "sourceBranchId", "sourceBranchName", "targetCustomerId", "targetCustomerName", "mirrorPaymentId", "receivedByOtherBranch"],
     supplier_payments: ["id", "supplierId", "supplierName", "amount", "date", "treasuryAccount", "notes", "status", "isExpense", "expenseCategory", "branchId", "fee", "isIntercompany", "targetBranchId", "targetBranchName", "sourceBranchId", "sourceBranchName", "targetSupplierId", "targetSupplierName", "mirrorPaymentId", "paidByOtherBranch"],
@@ -33,7 +33,7 @@ const NUMERIC_COLS = new Set([
 ]);
 
 const JSON_COLS = new Set([
-    "items", "lines", "permissions", "notesDetails"
+    "items", "lines", "permissions", "notesDetails", "printOptions"
 ]);
 
 function quoteIdent(col) {
@@ -94,7 +94,7 @@ function getRowValues(table, row) {
 function normalizeRowOutput(row) {
     if (!row || typeof row !== "object") return row;
     const out = { ...row };
-    for (const key of ["items", "lines", "permissions", "notesDetails"]) {
+    for (const key of ["items", "lines", "permissions", "notesDetails", "printOptions"]) {
         if (typeof out[key] === "string") {
             try { out[key] = JSON.parse(out[key]); } catch { out[key] = key === "notesDetails" ? null : []; }
         }
