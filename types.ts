@@ -963,6 +963,25 @@ export interface ToolingAsset {
   branchId?: string;
 }
 
+export interface CustomerPaperTransaction {
+  id: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  type: 'receive' | 'issue' | 'return' | 'adjustment';
+  materialName: string;
+  dimensions?: string;
+  grammage?: number;
+  quantitySheets: number;
+  weightKg: number;
+  jobOrderId?: string;
+  jobOrderCode?: string;
+  deliveryNoteNumber?: string;
+  notes?: string;
+  createdAt: string;
+  branchId?: string;
+}
+
 export interface PrintingJobOrder {
   id: string; // e.g. JOB-2026-0001
   code: string;
@@ -978,6 +997,7 @@ export interface PrintingJobOrder {
   jobType?: 'commercial_printing' | 'offset_carton'; // نوع الشغل: مطبوعات ورقية تجارية أو كرتون مضلع مبطن أوفست
   cartonSpecs?: CartonBoxSpecs; // المواصفات الذكية ومقاسات العلبة ومخطط الفرد والقص
   paperSpecs?: {
+    paperOwnership?: 'company' | 'customer'; // مملوك للمطبعة أم خامة واردة من العميل
     sheetLength?: number; // طول الفرخ بالسم (مثال: 100)
     sheetWidth?: number;  // عرض الفرخ بالسم (مثال: 70)
     grammage?: number;    // جرام الورق جم/م2 (مثال: 300)

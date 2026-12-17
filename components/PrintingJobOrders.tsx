@@ -3,11 +3,12 @@ import type {
   PrintingJobOrder, JobOperationItem, PrintingOperationId, PrintingOperationDefinition,
   ConsolidatedVendorInvoice, ConsolidatedVendorInvoiceLine, Customer, Supplier, Account,
   JournalEntry, ModulePostingSettings, Permission, SalesInvoice, PurchaseInvoice,
-  OperationBillingStatus, CartonBoxSpecs, Product, StockTransaction, ToolingAsset
+  OperationBillingStatus, CartonBoxSpecs, Product, StockTransaction, ToolingAsset, CustomerPaperTransaction
 } from '../types.ts';
 import { showNotification } from '../services/notificationService.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import ToolingRegistryTab from './ToolingRegistryTab.tsx';
+import CustomerPaperTab from './CustomerPaperTab.tsx';
 
 // ==================== 21 Standard Printing & Carton Operations Catalog ====================
 export const STANDARD_PRINTING_OPERATIONS: PrintingOperationDefinition[] = [
@@ -118,6 +119,8 @@ interface PrintingJobOrdersProps {
   currentBranchId?: string;
   toolingAssets?: ToolingAsset[];
   setToolingAssets?: React.Dispatch<React.SetStateAction<ToolingAsset[]>>;
+  customerPaperTransactions?: CustomerPaperTransaction[];
+  setCustomerPaperTransactions?: React.Dispatch<React.SetStateAction<CustomerPaperTransaction[]>>;
   onNavigate?: (page: string) => void;
 }
 
@@ -170,10 +173,12 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
   currentBranchId = 'main',
   toolingAssets = [],
   setToolingAssets,
+  customerPaperTransactions = [],
+  setCustomerPaperTransactions,
   onNavigate
 }) => {
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'orders' | 'consolidated' | 'kiosk' | 'tooling'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'consolidated' | 'kiosk' | 'tooling' | 'customerPaper'>('orders');
 
   // Shop Floor Kiosk State (صالة الإنتاج والماكينات)
   const [kioskStation, setKioskStation] = useState<PrintingOperationId>('paper_cutting');
@@ -344,6 +349,7 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
     deliveryDate: string;
     notes: string;
     selectedOps: PrintingOperationId[];
+    paperOwnership: 'company' | 'customer';
     paperSheetLength?: number;
     paperSheetWidth?: number;
     paperGrammage?: number;
@@ -376,6 +382,7 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
     deliveryDate: '',
     notes: '',
     selectedOps: [],
+    paperOwnership: 'company',
     paperSheetLength: 0,
     paperSheetWidth: 0,
     paperGrammage: 0,
@@ -711,7 +718,8 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
     const calcWeightTon = (paperL > 0 && paperW > 0 && paperG > 0 && paperS > 0)
       ? Math.round(((paperL * paperW * paperG * paperS) / 10000000000) * 1000) / 1000
       : 0;
-    const calcPaperCost = (calcWeightTon > 0 && paperRate > 0)
+    const isCustomerPaper = formData.paperOwnership === 'customer';
+    const calcPaperCost = (!isCustomerPaper && calcWeightTon > 0 && paperRate > 0)
       ? Math.round(calcWeightTon * paperRate * 100) / 100
       : 0;
 
@@ -863,12 +871,13 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
         notes: formData.notes,
         createdAt: new Date().toISOString(),
         branchId: currentBranchId,
-        paperSpecs: calcWeightTon > 0 ? {
+        paperSpecs: (calcWeightTon > 0 || isCustomerPaper) ? {
+          paperOwnership: formData.paperOwnership || 'company',
           sheetLength: paperL,
           sheetWidth: paperW,
           grammage: paperG,
           sheetsCount: paperS,
-          pricePerTon: paperRate,
+          pricePerTon: isCustomerPaper ? 0 : paperRate,
           calculatedWeightTon: calcWeightTon,
           estimatedCost: calcPaperCost
         } : undefined,
@@ -901,6 +910,28 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
           otherFeesDescription: formData.otherFeesDescription || ''
         }
       };
+
+      // If customer-supplied paper, record quantitative deduction in Customer Paper Custody Ledger (0 financial COGS)
+      if (isCustomerPaper && setCustomerPaperTransactions && (paperS > 0 || calcWeightTon > 0)) {
+        const paperTx: CustomerPaperTransaction = {
+          id: `CPAP-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+          date: new Date().toISOString().split('T')[0],
+          customerId: formData.customerId || 'general',
+          customerName: customer?.name || 'عميل',
+          type: 'issue',
+          materialName: formData.productTitle,
+          dimensions: (paperW > 0 && paperL > 0) ? `${paperW}×${paperL}` : undefined,
+          grammage: paperG || undefined,
+          quantitySheets: paperS || 0,
+          weightKg: Math.round(calcWeightTon * 1000 * 100) / 100,
+          jobOrderId: newId,
+          jobOrderCode: orderCode,
+          notes: `صرف تلقائي من أمانة ورق العميل لأمر شغل ${orderCode}`,
+          createdAt: new Date().toISOString(),
+          branchId: currentBranchId
+        };
+        setCustomerPaperTransactions(prev => [paperTx, ...prev]);
+      }
 
       // Update Tooling Custody Register (increment existing or register new)
       if (setToolingAssets) {
@@ -2563,6 +2594,18 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
           <span>🗄️</span>
           <span>سجل عُهد الزنكات والفورم ({toolingAssets.length})</span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('customerPaper')}
+          className={`py-3.5 px-4 font-bold text-sm border-b-2 flex items-center gap-2 transition-all ${
+            activeTab === 'customerPaper'
+              ? 'border-cyan-600 text-cyan-800 bg-cyan-50/60'
+              : 'border-transparent text-gray-500 hover:text-cyan-700'
+          }`}
+        >
+          <span>📜</span>
+          <span>خامات العملاء ({customerPaperTransactions.length})</span>
+        </button>
       </div>
 
       {/* ==================== TAB: TOOLING CUSTODY REGISTER ==================== */}
@@ -2571,6 +2614,17 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
           toolingAssets={toolingAssets}
           setToolingAssets={setToolingAssets}
           customers={customers}
+          currentBranchId={currentBranchId}
+        />
+      )}
+
+      {/* ==================== TAB: CUSTOMER PAPER CUSTODY ==================== */}
+      {activeTab === 'customerPaper' && setCustomerPaperTransactions && (
+        <CustomerPaperTab
+          transactions={customerPaperTransactions}
+          setTransactions={setCustomerPaperTransactions}
+          customers={customers}
+          jobOrders={jobOrders}
           currentBranchId={currentBranchId}
         />
       )}
@@ -3457,11 +3511,31 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
               {/* Smart Paper Weight & Cost Calculator Section */}
               <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2">
                 <div className="flex justify-between items-center flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="text-base">🧮</span>
                     <span className="text-xs font-black text-amber-950">
                       الحساب التلقائي الذكي لـ (الوزن والتكلفة التقديرية للورق):
                     </span>
+                    <div className="inline-flex bg-white border border-amber-300 rounded-lg p-0.5 text-[10.5px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, paperOwnership: 'company' }))}
+                        className={`px-2.5 py-1 rounded-md transition-all ${
+                          formData.paperOwnership !== 'customer' ? 'bg-amber-600 text-white' : 'text-amber-900 hover:bg-amber-50'
+                        }`}
+                      >
+                        مملوك للمطبعة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, paperOwnership: 'customer', paperPricePerTon: 0 }))}
+                        className={`px-2.5 py-1 rounded-md transition-all ${
+                          formData.paperOwnership === 'customer' ? 'bg-cyan-700 text-white' : 'text-cyan-900 hover:bg-cyan-50'
+                        }`}
+                      >
+                        📜 خامة واردة من العميل (تشغيل للغير)
+                      </button>
+                    </div>
                   </div>
                   {/* Live calculated weight and cost badge */}
                   {(() => {

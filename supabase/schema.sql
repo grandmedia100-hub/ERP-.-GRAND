@@ -586,6 +586,25 @@ CREATE TABLE IF NOT EXISTS tooling_assets (
     "branchId" TEXT NOT NULL DEFAULT 'main'
 );
 
+CREATE TABLE IF NOT EXISTS customer_paper_transactions (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,
+    "customerId" TEXT NOT NULL,
+    "customerName" TEXT,
+    type TEXT NOT NULL, -- 'receive' | 'issue' | 'return' | 'adjustment'
+    "materialName" TEXT NOT NULL,
+    dimensions TEXT,
+    grammage NUMERIC(10, 2),
+    "quantitySheets" NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    "weightKg" NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    "jobOrderId" TEXT,
+    "jobOrderCode" TEXT,
+    "deliveryNoteNumber" TEXT,
+    notes TEXT,
+    "createdAt" TEXT,
+    "branchId" TEXT NOT NULL DEFAULT 'main'
+);
+
 -- ============================================================================
 -- 9. PERFORMANCE INDEXES
 -- ============================================================================
