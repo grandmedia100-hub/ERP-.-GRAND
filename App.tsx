@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import type { Page, Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, Account, User, JournalEntry, JournalEntryLine, LogEntry, ThemeSettings, Quotation, TreasuryTransfer, StockTransaction, Warehouse, FixedAsset, DepreciationEntry, BillOfMaterials, ProductionOrder, ProductionPlan, ModulePostingSettings, PurchaseRequest, PurchaseOrder, PrintingJobOrder, ConsolidatedVendorInvoice } from './types.ts';
+import type { Page, Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, Account, User, JournalEntry, JournalEntryLine, LogEntry, ThemeSettings, Quotation, TreasuryTransfer, StockTransaction, Warehouse, FixedAsset, DepreciationEntry, BillOfMaterials, ProductionOrder, ProductionPlan, ModulePostingSettings, PurchaseRequest, PurchaseOrder, PrintingJobOrder, ConsolidatedVendorInvoice, ToolingAsset } from './types.ts';
 
 // Component Imports
 import Sidebar from './components/Sidebar.tsx';
@@ -382,6 +382,7 @@ const App: React.FC = () => {
     const [purchaseRequests, setPurchaseRequests] = useKVServerState<PurchaseRequest>([], branchKey('purchaseRequests'));
     const [purchaseOrders, setPurchaseOrders] = useKVServerState<PurchaseOrder>([], branchKey('purchaseOrders'));
     const [printingJobOrders, setPrintingJobOrders] = useKVServerState<PrintingJobOrder>([], branchKey('printingJobOrders'));
+    const [toolingAssets, setToolingAssets] = useKVServerState<ToolingAsset>([], branchKey('toolingAssets'));
     const [consolidatedInvoices, setConsolidatedInvoices] = useKVServerState<ConsolidatedVendorInvoice>([], branchKey('consolidatedInvoices'));
     const [partners, setPartners] = useServerState<any>(initialData.partners || [], branchKey('partners'), 'partners', currentBranchId);
     const [partnerTransactions, setPartnerTransactions] = useServerState<any>(initialData.partnerTransactions || [], branchKey('partnerTransactions'), 'partner_transactions', currentBranchId);
@@ -1107,6 +1108,8 @@ const App: React.FC = () => {
                 logAction={logAction}
                 postingSettings={postingSettings}
                 currentBranchId={currentBranchId}
+                toolingAssets={toolingAssets}
+                setToolingAssets={setToolingAssets}
                 onNavigate={(page) => setActivePage(page as any)}
             />;
         }

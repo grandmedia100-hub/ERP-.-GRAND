@@ -3,10 +3,11 @@ import type {
   PrintingJobOrder, JobOperationItem, PrintingOperationId, PrintingOperationDefinition,
   ConsolidatedVendorInvoice, ConsolidatedVendorInvoiceLine, Customer, Supplier, Account,
   JournalEntry, ModulePostingSettings, Permission, SalesInvoice, PurchaseInvoice,
-  OperationBillingStatus, CartonBoxSpecs, Product, StockTransaction
+  OperationBillingStatus, CartonBoxSpecs, Product, StockTransaction, ToolingAsset
 } from '../types.ts';
 import { showNotification } from '../services/notificationService.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
+import ToolingRegistryTab from './ToolingRegistryTab.tsx';
 
 // ==================== 21 Standard Printing & Carton Operations Catalog ====================
 export const STANDARD_PRINTING_OPERATIONS: PrintingOperationDefinition[] = [
@@ -115,6 +116,8 @@ interface PrintingJobOrdersProps {
   logAction: (action: string) => void;
   postingSettings?: ModulePostingSettings;
   currentBranchId?: string;
+  toolingAssets?: ToolingAsset[];
+  setToolingAssets?: React.Dispatch<React.SetStateAction<ToolingAsset[]>>;
   onNavigate?: (page: string) => void;
 }
 
@@ -165,10 +168,12 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
   logAction,
   postingSettings,
   currentBranchId = 'main',
+  toolingAssets = [],
+  setToolingAssets,
   onNavigate
 }) => {
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'orders' | 'consolidated' | 'kiosk'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'consolidated' | 'kiosk' | 'tooling'>('orders');
 
   // Shop Floor Kiosk State (صالة الإنتاج والماكينات)
   const [kioskStation, setKioskStation] = useState<PrintingOperationId>('paper_cutting');
@@ -347,8 +352,14 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
     // Pre-press & Client Preparations
     moldType: 'new' | 'existing';
     moldPrice: number;
+    moldAssetId: string;
+    moldRackLocation: string;
+    moldAmortizationRuns: number;
     platesType: 'new' | 'existing';
     platesPrice: number;
+    platesAssetId: string;
+    platesRackLocation: string;
+    platesAmortizationRuns: number;
     designFee: number;
     shippingFee: number;
     otherFees: number;
@@ -372,8 +383,14 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
     paperPricePerTon: 0,
     moldType: 'existing',
     moldPrice: 0,
+    moldAssetId: '',
+    moldRackLocation: '',
+    moldAmortizationRuns: 1,
     platesType: 'existing',
     platesPrice: 0,
+    platesAssetId: '',
+    platesRackLocation: '',
+    platesAmortizationRuns: 1,
     designFee: 0,
     shippingFee: 0,
     otherFees: 0,
@@ -777,8 +794,10 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
           prepressDetails: {
             moldType: formData.moldType || 'existing',
             moldPrice: formData.moldType === 'new' ? (Number(formData.moldPrice) || 0) : 0,
+            moldAssetId: formData.moldAssetId || undefined,
             platesType: formData.platesType || 'existing',
             platesPrice: formData.platesType === 'new' ? (Number(formData.platesPrice) || 0) : 0,
+            platesAssetId: formData.platesAssetId || undefined,
             designFee: Number(formData.designFee) || 0,
             shippingFee: Number(formData.shippingFee) || 0,
             otherFees: Number(formData.otherFees) || 0,
@@ -856,14 +875,81 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
         prepressDetails: {
           moldType: formData.moldType || 'existing',
           moldPrice: formData.moldType === 'new' ? (Number(formData.moldPrice) || 0) : 0,
+          moldAssetId: formData.moldAssetId || undefined,
           platesType: formData.platesType || 'existing',
           platesPrice: formData.platesType === 'new' ? (Number(formData.platesPrice) || 0) : 0,
+          platesAssetId: formData.platesAssetId || undefined,
+          amortizedToolingCost: (() => {
+            let cost = 0;
+            if (formData.moldType === 'existing' && formData.moldAssetId) {
+              const m = toolingAssets.find(a => a.id === formData.moldAssetId);
+              if (m) cost += (Number(m.totalCost) || 0) / Math.max(1, Number(m.amortizationRuns) || 1);
+            } else if (formData.moldType === 'new' && (Number(formData.moldPrice) || 0) > 0) {
+              cost += (Number(formData.moldPrice) || 0) / Math.max(1, Number(formData.moldAmortizationRuns) || 1);
+            }
+            if (formData.platesType === 'existing' && formData.platesAssetId) {
+              const p = toolingAssets.find(a => a.id === formData.platesAssetId);
+              if (p) cost += (Number(p.totalCost) || 0) / Math.max(1, Number(p.amortizationRuns) || 1);
+            } else if (formData.platesType === 'new' && (Number(formData.platesPrice) || 0) > 0) {
+              cost += (Number(formData.platesPrice) || 0) / Math.max(1, Number(formData.platesAmortizationRuns) || 1);
+            }
+            return Math.round(cost * 100) / 100;
+          })(),
           designFee: Number(formData.designFee) || 0,
           shippingFee: Number(formData.shippingFee) || 0,
           otherFees: Number(formData.otherFees) || 0,
           otherFeesDescription: formData.otherFeesDescription || ''
         }
       };
+
+      // Update Tooling Custody Register (increment existing or register new)
+      if (setToolingAssets) {
+        const todayStr = new Date().toISOString().split('T')[0];
+        setToolingAssets(prev => {
+          let next = [...prev];
+          const updateOrInsert = (assetId: string, type: 'die' | 'plates', isNew: boolean, price: number, rack: string, amortRuns: number) => {
+            if (!isNew && assetId) {
+              next = next.map(a => {
+                if (a.id !== assetId) return a;
+                const used = (Number(a.runsUsed) || 0) + 1;
+                const target = Math.max(1, Number(a.amortizationRuns) || 1);
+                return {
+                  ...a,
+                  runsUsed: used,
+                  lastUsedDate: todayStr,
+                  status: used >= target && a.totalCost > 0 ? 'fully_amortized' : a.status,
+                  linkedJobOrderIds: [...(a.linkedJobOrderIds || []), orderCode]
+                };
+              });
+            } else if (isNew && (price > 0 || rack.trim())) {
+              const prefix = type === 'die' ? 'DIE' : 'CTP';
+              const newAsset: ToolingAsset = {
+                id: `TOOL-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+                code: `${prefix}-${new Date().getFullYear()}-${(next.length + 1).toString().padStart(3, '0')}`,
+                type,
+                name: `${type === 'die' ? 'فورمة' : 'زنكات'}: ${formData.productTitle}`,
+                customerId: formData.customerId || undefined,
+                customerName: customer?.name || '',
+                rackLocation: rack.trim(),
+                ownership: 'customer',
+                status: 'in_use',
+                totalCost: Number(price) || 0,
+                amortizationRuns: Math.max(1, Number(amortRuns) || 1),
+                runsUsed: 1,
+                lastUsedDate: todayStr,
+                linkedJobOrderIds: [orderCode],
+                createdAt: new Date().toISOString(),
+                branchId: currentBranchId
+              };
+              next = [newAsset, ...next];
+            }
+          };
+
+          updateOrInsert(formData.moldAssetId, 'die', formData.moldType === 'new', formData.moldPrice, formData.moldRackLocation, formData.moldAmortizationRuns);
+          updateOrInsert(formData.platesAssetId, 'plates', formData.platesType === 'new', formData.platesPrice, formData.platesRackLocation, formData.platesAmortizationRuns);
+          return next;
+        });
+      }
 
       setJobOrders(prev => [newOrder, ...prev]);
       logAction(`إنشاء أمر شغل مطبوعات جديد: ${orderCode} للعميل ${customer?.name || 'عميل نقدي'}`);
@@ -2465,7 +2551,29 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
             شاشات الماكينات
           </span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('tooling')}
+          className={`py-3.5 px-4 font-bold text-sm border-b-2 flex items-center gap-2 transition-all ${
+            activeTab === 'tooling'
+              ? 'border-amber-600 text-amber-800 bg-amber-50/60'
+              : 'border-transparent text-gray-500 hover:text-amber-700'
+          }`}
+        >
+          <span>🗄️</span>
+          <span>سجل عُهد الزنكات والفورم ({toolingAssets.length})</span>
+        </button>
       </div>
+
+      {/* ==================== TAB: TOOLING CUSTODY REGISTER ==================== */}
+      {activeTab === 'tooling' && setToolingAssets && (
+        <ToolingRegistryTab
+          toolingAssets={toolingAssets}
+          setToolingAssets={setToolingAssets}
+          customers={customers}
+          currentBranchId={currentBranchId}
+        />
+      )}
 
       {/* ==================== TAB 1: JOB ORDERS ==================== */}
       {activeTab === 'orders' && (
@@ -3560,22 +3668,56 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
                       </button>
                     </div>
                     {formData.moldType === 'new' ? (
-                      <div>
-                        <label className="block text-[10px] font-bold text-indigo-900 mb-1">
-                          سعر بيع الفورمة للعميل (ج.م) *
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          placeholder="مثال: 1200"
-                          value={formData.moldPrice || ''}
-                          onChange={e => setFormData(prev => ({ ...prev, moldPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full p-2 border-2 border-indigo-300 rounded-lg text-xs font-black text-center text-indigo-950 bg-indigo-50/50"
-                        />
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-indigo-900 mb-1">
+                            سعر بيع الفورمة للعميل (ج.م) *
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            placeholder="مثال: 1200"
+                            value={formData.moldPrice || ''}
+                            onChange={e => setFormData(prev => ({ ...prev, moldPrice: parseFloat(e.target.value) || 0 }))}
+                            className="w-full p-2 border-2 border-indigo-300 rounded-lg text-xs font-black text-center text-indigo-950 bg-indigo-50/50"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="رقم الرف (مثلاً A-3)"
+                            value={formData.moldRackLocation || ''}
+                            onChange={e => setFormData(prev => ({ ...prev, moldRackLocation: e.target.value }))}
+                            className="p-1.5 border border-gray-200 rounded text-[10px] text-center"
+                          />
+                          <input
+                            type="number"
+                            min="1"
+                            title="توزيع التكلفة على عدد تشغيلات"
+                            placeholder="عدد التشغيلات (1)"
+                            value={formData.moldAmortizationRuns || 1}
+                            onChange={e => setFormData(prev => ({ ...prev, moldAmortizationRuns: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                            className="p-1.5 border border-gray-200 rounded text-[10px] text-center font-bold"
+                          />
+                        </div>
                       </div>
                     ) : (
-                      <div className="text-[10px] text-gray-500 py-1 text-center bg-gray-50 rounded border border-dashed border-gray-200">
-                        فورمة سابقة لن تُحمّل على العميل (0 ج.م)
+                      <div className="space-y-1.5">
+                        <select
+                          value={formData.moldAssetId || ''}
+                          onChange={e => setFormData(prev => ({ ...prev, moldAssetId: e.target.value }))}
+                          className="w-full p-1.5 border border-gray-300 rounded-lg text-[10.5px] bg-white font-bold"
+                        >
+                          <option value="">-- اختر فورمة من سجل العُهد (اختياري) --</option>
+                          {toolingAssets.filter(a => a.type === 'die' && a.status !== 'damaged').map(a => (
+                            <option key={a.id} value={a.id}>
+                              {a.code} | {a.name} {a.rackLocation ? `(${a.rackLocation})` : ''} - {a.runsUsed}/{a.amortizationRuns}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="text-[10px] text-gray-500 py-0.5 text-center bg-gray-50 rounded border border-dashed border-gray-200">
+                          فورمة سابقة لن تُحمّل على العميل (0 ج.م)
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3609,22 +3751,56 @@ const PrintingJobOrders: React.FC<PrintingJobOrdersProps> = ({
                       </button>
                     </div>
                     {formData.platesType === 'new' ? (
-                      <div>
-                        <label className="block text-[10px] font-bold text-indigo-900 mb-1">
-                          سعر زنكات الطباعة للعميل (ج.م) *
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          placeholder="مثال: 1000"
-                          value={formData.platesPrice || ''}
-                          onChange={e => setFormData(prev => ({ ...prev, platesPrice: parseFloat(e.target.value) || 0 }))}
-                          className="w-full p-2 border-2 border-indigo-300 rounded-lg text-xs font-black text-center text-indigo-950 bg-indigo-50/50"
-                        />
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-indigo-900 mb-1">
+                            سعر زنكات الطباعة للعميل (ج.م) *
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            placeholder="مثال: 1000"
+                            value={formData.platesPrice || ''}
+                            onChange={e => setFormData(prev => ({ ...prev, platesPrice: parseFloat(e.target.value) || 0 }))}
+                            className="w-full p-2 border-2 border-indigo-300 rounded-lg text-xs font-black text-center text-indigo-950 bg-indigo-50/50"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="رقم الرف (مثلاً B-2)"
+                            value={formData.platesRackLocation || ''}
+                            onChange={e => setFormData(prev => ({ ...prev, platesRackLocation: e.target.value }))}
+                            className="p-1.5 border border-gray-200 rounded text-[10px] text-center"
+                          />
+                          <input
+                            type="number"
+                            min="1"
+                            title="توزيع التكلفة على عدد تشغيلات"
+                            placeholder="عدد التشغيلات (1)"
+                            value={formData.platesAmortizationRuns || 1}
+                            onChange={e => setFormData(prev => ({ ...prev, platesAmortizationRuns: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                            className="p-1.5 border border-gray-200 rounded text-[10px] text-center font-bold"
+                          />
+                        </div>
                       </div>
                     ) : (
-                      <div className="text-[10px] text-gray-500 py-1 text-center bg-gray-50 rounded border border-dashed border-gray-200">
-                        زنكات سابقة أو بدون تحميل إضافي (0 ج.م)
+                      <div className="space-y-1.5">
+                        <select
+                          value={formData.platesAssetId || ''}
+                          onChange={e => setFormData(prev => ({ ...prev, platesAssetId: e.target.value }))}
+                          className="w-full p-1.5 border border-gray-300 rounded-lg text-[10.5px] bg-white font-bold"
+                        >
+                          <option value="">-- اختر زنكات من سجل العُهد (اختياري) --</option>
+                          {toolingAssets.filter(a => a.type === 'plates' && a.status !== 'damaged').map(a => (
+                            <option key={a.id} value={a.id}>
+                              {a.code} | {a.name} {a.rackLocation ? `(${a.rackLocation})` : ''} - {a.runsUsed}/{a.amortizationRuns}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="text-[10px] text-gray-500 py-0.5 text-center bg-gray-50 rounded border border-dashed border-gray-200">
+                          زنكات سابقة أو بدون تحميل إضافي (0 ج.م)
+                        </div>
                       </div>
                     )}
                   </div>

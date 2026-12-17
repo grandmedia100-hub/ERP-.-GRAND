@@ -565,6 +565,27 @@ CREATE TABLE IF NOT EXISTS consolidated_vendor_invoices (
     "branchId" TEXT NOT NULL DEFAULT 'main'
 );
 
+CREATE TABLE IF NOT EXISTS tooling_assets (
+    id TEXT PRIMARY KEY,
+    code TEXT,
+    type TEXT NOT NULL, -- 'die' | 'plates'
+    name TEXT NOT NULL,
+    "customerId" TEXT,
+    "customerName" TEXT,
+    dimensions TEXT,
+    "rackLocation" TEXT,
+    ownership TEXT NOT NULL DEFAULT 'customer', -- 'company' | 'customer'
+    status TEXT NOT NULL DEFAULT 'available', -- 'available' | 'in_use' | 'damaged' | 'fully_amortized'
+    "totalCost" NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    "amortizationRuns" INTEGER NOT NULL DEFAULT 1,
+    "runsUsed" INTEGER NOT NULL DEFAULT 0,
+    "lastUsedDate" TEXT,
+    "linkedJobOrderIds" JSONB DEFAULT '[]'::jsonb,
+    notes TEXT,
+    "createdAt" TEXT,
+    "branchId" TEXT NOT NULL DEFAULT 'main'
+);
+
 -- ============================================================================
 -- 9. PERFORMANCE INDEXES
 -- ============================================================================

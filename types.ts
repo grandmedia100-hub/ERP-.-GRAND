@@ -931,12 +931,36 @@ export interface JobOperationItem {
 export interface PrintingJobPrepressDetails {
   moldType: 'new' | 'existing'; // فورمة جديدة تتحمل على العميل أم فورمة قديمة متوفرة
   moldPrice?: number; // سعر بيع الفورمة للعميل ج.م
+  moldAssetId?: string; // معرف الفورمة في سجل العُهد
   platesType: 'new' | 'existing'; // زنكات جديدة تتحمل على العميل أم زنكات قديمة متوفرة
   platesPrice?: number; // سعر بيع الزنكات للعميل ج.م
+  platesAssetId?: string; // معرف طقم الزنكات في سجل العُهد
+  amortizedToolingCost?: number; // نصيب الأمر من توزيع تكلفة الزنكات والفورمة
   designFee?: number; // تكلفة التصميم والتجهيز الفني المحملة على العميل ج.م
   shippingFee?: number; // مصاريف شحن ونقل وتوصيل ج.م
   otherFees?: number; // مصاريف إضافية أخرى ج.م
   otherFeesDescription?: string; // بيان المصاريف الإضافية
+}
+
+export interface ToolingAsset {
+  id: string;
+  code: string;
+  type: 'die' | 'plates';
+  name: string;
+  customerId?: string;
+  customerName?: string;
+  dimensions?: string;
+  rackLocation?: string;
+  ownership: 'company' | 'customer';
+  status: 'available' | 'in_use' | 'damaged' | 'fully_amortized';
+  totalCost: number;
+  amortizationRuns: number;
+  runsUsed: number;
+  lastUsedDate?: string;
+  linkedJobOrderIds?: string[];
+  notes?: string;
+  createdAt: string;
+  branchId?: string;
 }
 
 export interface PrintingJobOrder {
