@@ -1,11 +1,64 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import apiService from '../services/api.ts';
 import { showNotification } from '../services/notificationService.ts';
 
-interface BackupSettingsProps {
+interface CloudSnapshot {
+    id: string;
+    createdAt: string;
+    snapshotType: string;
+    createdBy?: string;
+    isPinned?: boolean;
+    totalRecords?: number;
+    summary?: Record<string, number>;
+    filename?: string;
+    name?: string;
+    mtime?: string;
+    sizeMB?: string;
 }
 
-const BackupSettings: React.FC<BackupSettingsProps> = () => {
+interface AutoBackupConfig {
+    enabled: boolean;
+    intervalHours: 1 | 6 | 24;
+    maxKeep: number;
+    lastRunAt?: string;
+}
+
+const AUTO_BACKUP_STORAGE_KEY = 'erp_auto_backup_config_v1';
+
+const TABLE_KEY_MAP: Record<string, string> = {
+    products: 'products',
+    customers: 'customers',
+    suppliers: 'suppliers',
+    sales_invoices: 'salesInvoices',
+    purchase_invoices: 'purchaseInvoices',
+    customer_payments: 'customerPayments',
+    supplier_payments: 'supplierPayments',
+    expenses: 'expenses',
+    journal_entries: 'journalEntries',
+    users: 'users',
+    logs: 'logs',
+    quotations: 'quotations',
+    partners: 'partners',
+    partner_transactions: 'partnerTransactions',
+    accounts: 'accounts',
+    treasury_transfers: 'treasuryTransfers'
+};
+
+const REVERSE_TABLE_MAP: Record<string, string> = Object.fromEntries(
+    Object.entries(TABLE_KEY_MAP).map(([sql, camel]) => [camel, sql])
+);
+
+const SETTINGS_KEYS = [
+    'companyInfo',
+    'themeSettings',
+    'printSettings',
+    'modulePostingSettings',
+    'numberingSequences',
+    'branches',
+    'currentBranchId'
+];
+
+const BackupSettings: React.FC = () => {
     // --- State for Google Sheets Backup ---
     const [googleSheetId, setGoogleSheetId] = useState('');
     const [googleClientId, setGoogleClientId] = useState('');
@@ -13,32 +66,55 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
     const [backupStatus, setBackupStatus] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    // --- State for SQLite Database Snapshots ---
-    const [snapshots, setSnapshots] = useState<{ name: string; size: number; mtime: string }[]>([]);
+    // --- State for Cloud Snapshots (Time Machine) ---
+    const [snapshots, setSnapshots] = useState<CloudSnapshot[]>([]);
     const [isLoadingSnapshots, setIsLoadingSnapshots] = useState(false);
     const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
+    const [isRestoring, setIsRestoring] = useState(false);
     const [snapshotMsg, setSnapshotMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [dateFilter, setDateFilter] = useState('');
 
-    // --- Load Initial Data ---
+    // --- State for Auto-Backup Settings ---
+    const [autoConfig, setAutoConfig] = useState<AutoBackupConfig>(() => {
+        try {
+            const raw = localStorage.getItem(AUTO_BACKUP_STORAGE_KEY);
+            if (raw) return JSON.parse(raw);
+        } catch {}
+        return { enabled: true, intervalHours: 6, maxKeep: 30 };
+    });
+
+    // --- State for Export Summary & Restore Preview Modal ---
+    const [lastExportSummary, setLastExportSummary] = useState<Record<string, number> | null>(null);
+    const [pendingRestore, setPendingRestore] = useState<{
+        fileName: string;
+        exportedAt?: string;
+        version?: number;
+        tables: Record<string, any[]>;
+        kvStore: Record<string, any>;
+        settings: Record<string, any>;
+        summary: Record<string, number>;
+    } | null>(null);
+
     useEffect(() => {
         const savedSheetId = localStorage.getItem('googleSheetId');
         const savedClientId = localStorage.getItem('googleClientId');
         if (savedSheetId) setGoogleSheetId(savedSheetId);
         if (savedClientId) setGoogleClientId(savedClientId);
 
-        // Load Google Identity Services Script dynamically
         const script = document.createElement('script');
         script.src = 'https://accounts.google.com/gsi/client';
         script.async = true;
         script.defer = true;
         document.body.appendChild(script);
 
-        return () => {
-            // Cleanup if needed, though usually fine to keep script
-            // document.body.removeChild(script);
-        }
         fetchSnapshots();
     }, []);
+
+    const saveAutoConfig = (next: AutoBackupConfig) => {
+        setAutoConfig(next);
+        localStorage.setItem(AUTO_BACKUP_STORAGE_KEY, JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('erp:auto-backup-config-changed'));
+    };
 
     const handleSaveConfig = () => {
         localStorage.setItem('googleSheetId', googleSheetId);
@@ -46,12 +122,12 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
         alert('تم حفظ إعدادات الربط بنجاح');
     };
 
-    // --- SQLite Database Snapshot Handlers ---
+    // --- Cloud Snapshots Handlers ---
     const fetchSnapshots = async () => {
         setIsLoadingSnapshots(true);
         try {
             const res = await apiService.request('/api/backup/list-snapshots');
-            if (res && res.snapshots) {
+            if (res && Array.isArray(res.snapshots)) {
                 setSnapshots(res.snapshots);
             }
         } catch (err: any) {
@@ -65,14 +141,23 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
         setIsCreatingSnapshot(true);
         setSnapshotMsg(null);
         try {
-            const res = await apiService.request('/api/backup/create-snapshot', { method: 'POST' });
+            const currentUserRaw = localStorage.getItem('currentUser');
+            const currentUser = currentUserRaw ? JSON.parse(currentUserRaw) : null;
+            const res = await apiService.request('/api/backup/create-snapshot', {
+                method: 'POST',
+                body: JSON.stringify({
+                    snapshotType: 'manual',
+                    createdBy: currentUser?.fullName || currentUser?.username || 'المسؤول',
+                    maxKeep: autoConfig.maxKeep
+                })
+            });
             if (res && res.success) {
-                const snapName = res.filename || res.snapshot;
-                setSnapshotMsg({ type: 'success', text: `تم إنشاء نقطة استعادة جديدة بنجاح: ${snapName}` });
+                const snapId = res.id || res.filename || res.snapshot;
+                setSnapshotMsg({ type: 'success', text: `✅ تم حفظ نقطة استعادة سحابية بنجاح (${snapId}) - إجمالي ${res.totalRecords ?? ''} سجل` });
                 showNotification({
                     type: 'success',
-                    title: 'تم إنشاء نقطة استعادة لقاعدة البيانات',
-                    message: `تم حفظ النسخة بنجاح: ${snapName}`,
+                    title: 'تم حفظ نقطة الاستعادة في السحابة',
+                    message: `تم حفظ نسخة كاملة بتاريخ الآن (${res.totalRecords ?? 0} سجل)`,
                     sound: 'success',
                     category: 'system'
                 });
@@ -81,110 +166,140 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
                 setSnapshotMsg({ type: 'error', text: res?.error || 'فشل إنشاء نقطة الاستعادة' });
             }
         } catch (err: any) {
-            setSnapshotMsg({ type: 'error', text: err.message || 'حدث خطأ في الاتصال بالسيرفر' });
+            setSnapshotMsg({ type: 'error', text: err.message || 'حدث خطأ في الاتصال بالسحابة' });
         } finally {
             setIsCreatingSnapshot(false);
         }
     };
 
-    const handleDownloadDb = () => {
-        const baseUrl = apiService.baseUrl || `http://${window.location.hostname || 'localhost'}:4000`;
-        window.open(`${baseUrl}/api/backup/download-db`, '_blank');
+    const clearLocalTableCaches = () => {
+        const keysToKeep = new Set([
+            'currentUser', 'serverUrl', 'supabaseUrl', 'supabaseAnonKey',
+            AUTO_BACKUP_STORAGE_KEY, 'erp_cloud_migrated_ids_v1', ...SETTINGS_KEYS
+        ]);
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            if (!keysToKeep.has(k) && !k.startsWith('themeSettings')) {
+                toRemove.push(k);
+            }
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
     };
 
-    const handleRestoreSnapshot = async (filename: string) => {
+    const handleRestoreSnapshot = async (snap: CloudSnapshot) => {
+        const snapId = snap.id || snap.filename || snap.name || '';
+        const dateLabel = snap.createdAt ? new Date(snap.createdAt).toLocaleString('ar-EG') : snapId;
         const confirmed = window.confirm(
-            `⚠️ تحذير مهم:\nهل أنت متأكد من استعادة نقطة البيانات:\n(${filename})؟\n\nسيتم استبدال قاعدة البيانات الحالية بهذه النسخة وسيتم حفظ نسخة تراجع تلقائية قبل الاستعادة.`
+            `⚠️ تأكيد الاستعادة الزمنية:\nهل تريد الرجوع إلى النسخة المحفوظة بتاريخ:\n(${dateLabel})؟\n\nسيقوم النظام تلقائياً بحفظ نسخة أمان للحالة الحالية قبل الاستعادة مباشرة.`
         );
         if (!confirmed) return;
 
+        setIsRestoring(true);
         try {
             const res = await apiService.request('/api/backup/restore-snapshot', {
                 method: 'POST',
-                body: JSON.stringify({ filename })
+                body: JSON.stringify({ id: snap.id, filename: snap.filename })
             });
             if (res && res.success) {
-                alert('✅ تم استعادة قاعدة البيانات بنجاح! سيتم إعادة تحميل الصفحة الآن لتطبيق البيانات.');
+                clearLocalTableCaches();
+                alert(`✅ تمت الاستعادة الزمنية بنجاح (${res.restoredRows ?? ''} سجل)! سيتم تحديث الصفحة الآن.`);
                 window.location.reload();
             } else {
                 alert(`❌ فشل في الاستعادة: ${res?.error || 'حدث خطأ'}`);
             }
         } catch (err: any) {
             alert(`❌ خطأ أثناء الاستعادة: ${err.message}`);
+        } finally {
+            setIsRestoring(false);
         }
     };
 
-    // --- Method 1: Local Backup (JSON) - Reads ALL data from Server ---
+    const handleTogglePin = async (snap: CloudSnapshot) => {
+        try {
+            await apiService.request('/api/backup/toggle-pin', {
+                method: 'POST',
+                body: JSON.stringify({ id: snap.id, isPinned: !snap.isPinned })
+            });
+            fetchSnapshots();
+        } catch {}
+    };
+
+    const handleDeleteSnapshot = async (snap: CloudSnapshot) => {
+        if (!window.confirm('هل تريد حذف نقطة الاستعادة هذه؟')) return;
+        try {
+            await apiService.request(`/api/backup/snapshot/${encodeURIComponent(snap.id)}`, { method: 'DELETE' });
+            fetchSnapshots();
+        } catch {}
+    };
+
+    // --- Method 1: Complete Local Backup (JSON v3) ---
     const handleLocalBackup = async () => {
         try {
-            // Fetch ALL data from server (all branches, all tables)
             const serverData = await apiService.request('/api/backup/full-export');
             if (!serverData || !serverData.tables) {
-                alert('❌ فشل في جلب البيانات من السيرفر');
+                alert('❌ فشل في جلب البيانات من قاعدة البيانات');
                 return;
             }
 
+            const summary: Record<string, number> = {};
+            let totalRecords = 0;
+
+            Object.entries(serverData.tables).forEach(([tbl, rows]: [string, any]) => {
+                const len = Array.isArray(rows) ? rows.length : 0;
+                summary[tbl] = len;
+                totalRecords += len;
+            });
+            summary.kvKeys = Object.keys(serverData.kvStore || {}).length;
+
             const dataToBackup: Record<string, any> = {
-                _meta: serverData.meta || { exportedAt: new Date().toISOString(), version: 2, format: 'full-export' },
+                _meta: {
+                    ...(serverData.meta || {}),
+                    exportedAt: new Date().toISOString(),
+                    version: 3,
+                    format: 'full-export',
+                    totalRecords,
+                    summary
+                }
             };
 
-            // Table name -> camelCase key mapping for JSON export
-            const tableKeyMap: Record<string, string> = {
-                'products': 'products',
-                'customers': 'customers',
-                'suppliers': 'suppliers',
-                'sales_invoices': 'salesInvoices',
-                'purchase_invoices': 'purchaseInvoices',
-                'customer_payments': 'customerPayments',
-                'supplier_payments': 'supplierPayments',
-                'expenses': 'expenses',
-                'journal_entries': 'journalEntries',
-                'users': 'users',
-                'logs': 'logs',
-                'quotations': 'quotations',
-                'partners': 'partners',
-                'partner_transactions': 'partnerTransactions',
-                'accounts': 'accounts',
-                'treasury_transfers': 'treasuryTransfers',
-            };
-
-            // Export all SQL tables
             Object.entries(serverData.tables).forEach(([tableName, rows]: [string, any]) => {
-                const key = tableKeyMap[tableName] || tableName;
-                dataToBackup[key] = rows;
+                const key = TABLE_KEY_MAP[tableName] || tableName;
+                dataToBackup[key] = Array.isArray(rows) ? rows : [];
             });
 
-            // Export KV Store data
-            if (serverData.kvStore && Object.keys(serverData.kvStore).length > 0) {
-                dataToBackup._kvStore = serverData.kvStore;
-            }
+            dataToBackup._kvStore = serverData.kvStore || {};
 
-            // Include localStorage-only settings
-            ['companyInfo', 'themeSettings', 'printSettings'].forEach(key => {
+            // Include ALL system settings
+            SETTINGS_KEYS.forEach((key) => {
                 const item = localStorage.getItem(key);
                 if (item) {
                     try { dataToBackup[key] = JSON.parse(item); }
-                    catch(e) { dataToBackup[key] = item; }
+                    catch { dataToBackup[key] = item; }
                 }
             });
 
+            setLastExportSummary(summary);
+
             const jsonStr = JSON.stringify(dataToBackup, null, 2);
-            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
             const url = URL.createObjectURL(blob);
-            const downloadAnchorNode = document.createElement('a');
-            downloadAnchorNode.setAttribute("href", url);
-            const date = new Date().toISOString().split('T')[0];
-            const time = new Date().toISOString().split('T')[1].slice(0,5).replace(':', '-');
-            downloadAnchorNode.setAttribute("download", `ERP_Full_Backup_${date}_${time}.json`);
-            document.body.appendChild(downloadAnchorNode);
-            downloadAnchorNode.click();
-            downloadAnchorNode.remove();
+            const a = document.createElement('a');
+            const now = new Date();
+            const date = now.toISOString().split('T')[0];
+            const time = now.toTimeString().slice(0, 5).replace(':', '-');
+            a.setAttribute('href', url);
+            a.setAttribute('download', `MediaHive_Full_Backup_${date}_${time}_v3.json`);
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
             URL.revokeObjectURL(url);
 
             showNotification({
                 type: 'success',
-                title: 'تم تنزيل النسخة الاحتياطية',
-                message: 'تم تصدير جميع البيانات بنجاح (كل الفروع + المخزن + الإعدادات)',
+                title: 'تم تنزيل النسخة الاحتياطية الكاملة (v3)',
+                message: `تشمل ${summary.quotations || 0} عرض سعر، ${summary.sales_invoices || 0} فاتورة مبيعات، ${summary.products || 0} صنف، وكل الوحدات`,
                 sound: 'success',
                 category: 'system'
             });
@@ -194,37 +309,137 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
         }
     };
 
-    // --- Method 2: Google Sheets Backup (OAuth Flow) ---
+    // --- Restore Parsing & Preview (Supports v1, v2, v3) ---
+    const handleRestoreClick = () => {
+        fileInputRef.current?.click();
+    };
 
-    // Helper: Convert array of objects to array of arrays (Rows)
-    const transformToRows = (data: any[], headers: string[]) => {
-        const rows = data.map(item => {
-            return headers.map(header => {
-                const val = item[header];
-                if (typeof val === 'object' && val !== null) return JSON.stringify(val);
-                return val !== undefined && val !== null ? String(val) : '';
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const jsonData = JSON.parse(event.target?.result as string);
+                if (!jsonData || typeof jsonData !== 'object') {
+                    throw new Error('تنسيق الملف غير صالح');
+                }
+
+                const tablesPayload: Record<string, any[]> = {};
+                const settingsPayload: Record<string, any> = {};
+
+                // Support nested jsonData.tables (raw server export) OR top-level camelCase/snake_case keys
+                const sourceTables = (jsonData.tables && typeof jsonData.tables === 'object') ? jsonData.tables : jsonData;
+
+                Object.entries(sourceTables).forEach(([key, value]) => {
+                    if (key === '_meta' || key === '_kvStore' || key === 'kvStore') return;
+
+                    if (SETTINGS_KEYS.includes(key)) {
+                        settingsPayload[key] = value;
+                        return;
+                    }
+
+                    const sqlTable = REVERSE_TABLE_MAP[key] || (TABLE_KEY_MAP[key] ? key : null);
+                    if (sqlTable && Array.isArray(value)) {
+                        tablesPayload[sqlTable] = value;
+                    }
+                });
+
+                // Also pick settings from top-level if jsonData.tables was used
+                SETTINGS_KEYS.forEach((sKey) => {
+                    if (jsonData[sKey] !== undefined && settingsPayload[sKey] === undefined) {
+                        settingsPayload[sKey] = jsonData[sKey];
+                    }
+                });
+
+                const kvData = jsonData._kvStore || jsonData.kvStore || {};
+                const summary: Record<string, number> = {};
+                let totalCount = 0;
+                Object.entries(tablesPayload).forEach(([tbl, rows]) => {
+                    summary[tbl] = rows.length;
+                    totalCount += rows.length;
+                });
+                summary.total = totalCount;
+                summary.kvKeys = Object.keys(kvData).length;
+
+                if (totalCount === 0 && summary.kvKeys === 0) {
+                    alert('⚠️ الملف المختار فارغ ولا يحتوي على سجلات صالحة للاستعادة.');
+                    return;
+                }
+
+                setPendingRestore({
+                    fileName: file.name,
+                    exportedAt: jsonData._meta?.exportedAt,
+                    version: jsonData._meta?.version || 1,
+                    tables: tablesPayload,
+                    kvStore: kvData,
+                    settings: settingsPayload,
+                    summary
+                });
+            } catch (error: any) {
+                alert(`❌ تعذر قراءة ملف النسخة الاحتياطية: ${error?.message || 'تأكد أن الملف بصيغة JSON سليمة'}`);
+            }
+        };
+        reader.readAsText(file);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
+    const handleConfirmRestoreFromFile = async () => {
+        if (!pendingRestore) return;
+        setIsRestoring(true);
+        try {
+            const currentUserRaw = localStorage.getItem('currentUser');
+            const currentUser = currentUserRaw ? JSON.parse(currentUserRaw) : null;
+
+            const res = await apiService.request('/api/backup/restore-full', {
+                method: 'POST',
+                body: JSON.stringify({
+                    tables: pendingRestore.tables,
+                    kvStore: pendingRestore.kvStore,
+                    createSafetySnapshot: true,
+                    createdBy: currentUser?.fullName || currentUser?.username || 'استعادة من ملف'
+                })
             });
-        });
-        return [headers, ...rows]; // Prepend headers
+
+            // Restore settings into localStorage
+            Object.entries(pendingRestore.settings).forEach(([key, value]) => {
+                const storedValue = (typeof value === 'object' && value !== null) ? JSON.stringify(value) : String(value);
+                localStorage.setItem(key, storedValue);
+            });
+
+            clearLocalTableCaches();
+            setPendingRestore(null);
+
+            const errNote = res?.failedRows > 0 ? `\n⚠️ تعذر استعادة ${res.failedRows} سجل: ${(res.errors || []).slice(0, 3).join(' | ')}` : '';
+            alert(`✅ تمت استعادة النسخة الاحتياطية بنجاح!\nتم استعادة ${res?.restoredRows ?? pendingRestore.summary.total} سجل.${errNote}\n\nسيتم تحديث الصفحة الآن.`);
+            window.location.reload();
+        } catch (err: any) {
+            alert(`❌ فشل استعادة النسخة الاحتياطية: ${err?.message || 'تحقق من اتصال السحابة'}`);
+        } finally {
+            setIsRestoring(false);
+        }
+    };
+
+    // --- Method 2: Google Sheets Backup ---
+    const transformToRows = (data: any[], headers: string[]) => {
+        const rows = data.map(item => headers.map(header => {
+            const val = item[header];
+            if (typeof val === 'object' && val !== null) return JSON.stringify(val);
+            return val !== undefined && val !== null ? String(val) : '';
+        }));
+        return [headers, ...rows];
     };
 
     const sendToSheet = async (accessToken: string, sheetTitle: string, data: any[], headers: string[]) => {
-        if (!googleSheetId) throw new Error("معرف المستند (Sheet ID) غير موجود");
-
+        if (!googleSheetId) throw new Error('معرف المستند (Sheet ID) غير موجود');
         const values = transformToRows(data, headers);
-
-        // We append to the sheet. 
         const url = `https://sheets.googleapis.com/v4/spreadsheets/${googleSheetId}/values/${sheetTitle}!A1:append?valueInputOption=USER_ENTERED`;
-
         const response = await fetch(url, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${accessToken}`
-            },
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
             body: JSON.stringify({ values })
         });
-
         if (!response.ok) {
             const err = await response.json();
             throw new Error(err.error?.message || 'فشل في رفع البيانات');
@@ -235,25 +450,21 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
         setIsBackupLoading(true);
         setBackupStatus('جاري رفع النسخة الاحتياطية إلى Google Sheets...');
         try {
-            // Define mapping of local storage keys to Sheet titles and headers
+            const fullData = await apiService.request('/api/backup/full-export');
+            const tables = fullData?.tables || {};
             const backupPlan = [
-                { key: 'products', title: 'المنتجات', headers: ['id', 'name', 'code', 'category', 'price', 'costPrice', 'quantity', 'reorderPoint', 'unit'] },
-                { key: 'customers', title: 'العملاء', headers: ['id', 'name', 'phone', 'address', 'openingBalance'] },
-                { key: 'salesInvoices', title: 'فواتير المبيعات', headers: ['id', 'customerId', 'customerName', 'date', 'total', 'status'] },
+                { data: tables.products || [], title: 'المنتجات', headers: ['id', 'name', 'sku', 'category', 'salePrice', 'costPrice', 'quantity', 'unit'] },
+                { data: tables.customers || [], title: 'العملاء', headers: ['id', 'name', 'companyName', 'phone', 'address', 'openingBalance'] },
+                { data: tables.quotations || [], title: 'عروض الأسعار', headers: ['id', 'customerName', 'date', 'total', 'status'] },
+                { data: tables.sales_invoices || [], title: 'فواتير المبيعات', headers: ['id', 'customerName', 'date', 'total', 'status'] },
             ];
-
             for (const plan of backupPlan) {
-                const dataStr = localStorage.getItem(plan.key);
-                if (dataStr) {
-                    const data = JSON.parse(dataStr);
-                    if (data && data.length > 0) {
-                        await sendToSheet(accessToken, plan.title, data, plan.headers);
-                    }
+                if (plan.data.length > 0) {
+                    await sendToSheet(accessToken, plan.title, plan.data, plan.headers);
                 }
             }
-            setBackupStatus('✅ تمت عملية النسخ الاحتياطي بنجاح');
+            setBackupStatus('✅ تمت عملية النسخ الاحتياطي إلى Google Sheets بنجاح');
         } catch (error: any) {
-            console.error(error);
             setBackupStatus(`❌ خطأ: ${error.message}`);
         } finally {
             setIsBackupLoading(false);
@@ -265,366 +476,359 @@ const BackupSettings: React.FC<BackupSettingsProps> = () => {
             setBackupStatus('يرجى حفظ إعدادات الربط أولاً.');
             return;
         }
-
-        // Check if google global object is available
         // @ts-ignore
         if (typeof google === 'undefined' || !google.accounts) {
-            setBackupStatus('خطأ: مكتبة Google لم يتم تحميلها بعد. تأكد من الاتصال بالإنترنت.');
+            setBackupStatus('خطأ: مكتبة Google لم يتم تحميلها بعد.');
             return;
         }
-
         // @ts-ignore
         const tokenClient = google.accounts.oauth2.initTokenClient({
             client_id: googleClientId,
             scope: 'https://www.googleapis.com/auth/spreadsheets',
             callback: (tokenResponse: any) => {
-                if (tokenResponse && tokenResponse.access_token) {
-                    // Token received, proceed with backup
-                    executeBackupLogic(tokenResponse.access_token);
-                } else {
-                    setBackupStatus('تم إلغاء العملية أو حدث خطأ في المصادقة.');
-                }
-            },
+                if (tokenResponse && tokenResponse.access_token) executeBackupLogic(tokenResponse.access_token);
+                else setBackupStatus('تم إلغاء العملية أو حدث خطأ في المصادقة.');
+            }
         });
-
-        // Request token (triggers popup)
         tokenClient.requestAccessToken();
     };
 
-    // --- Restore Logic ---
-    const handleRestoreClick = () => {
-        fileInputRef.current?.click();
-    };
+    const filteredSnapshots = useMemo(() => {
+        if (!dateFilter) return snapshots;
+        return snapshots.filter((s) => (s.createdAt || '').startsWith(dateFilter));
+    }, [snapshots, dateFilter]);
 
-    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-
-        reader.onload = async (event) => {
-            try {
-                const jsonData = JSON.parse(event.target?.result as string);
-                if (typeof jsonData !== 'object') throw new Error('Invalid backup file format');
-
-                const tablesMapping: Record<string, string> = {
-                    'products': 'products',
-                    'customers': 'customers',
-                    'suppliers': 'suppliers',
-                    'salesInvoices': 'sales_invoices',
-                    'purchaseInvoices': 'purchase_invoices',
-                    'customerPayments': 'customer_payments',
-                    'supplierPayments': 'supplier_payments',
-                    'expenses': 'expenses',
-                    'journalEntries': 'journal_entries',
-                    'logs': 'logs',
-                    'quotations': 'quotations',
-                    'partners': 'partners',
-                    'partnerTransactions': 'partner_transactions',
-                    'accounts': 'accounts',
-                    'treasuryTransfers': 'treasury_transfers',
-                    'users': 'users'
-                };
-
-                // Detect v2 format (full-export from server)
-                const isV2 = jsonData._meta && jsonData._meta.format === 'full-export';
-
-                const syncPayload: Record<string, any[]> = {};
-
-                // Process table data
-                Object.keys(jsonData).forEach(key => {
-                    if (key === '_meta' || key === '_kvStore') return;
-
-                    const value = jsonData[key];
-
-                    // Restore localStorage-only settings
-                    if (['companyInfo', 'themeSettings', 'printSettings'].includes(key)) {
-                        const storedValue = (typeof value === 'object' && value !== null)
-                            ? JSON.stringify(value) : String(value);
-                        localStorage.setItem(key, storedValue);
-                        return;
-                    }
-
-                    // Add to sync payload if it's a mapped table array
-                    if (tablesMapping[key] && Array.isArray(value)) {
-                        syncPayload[tablesMapping[key]] = value;
-                    }
-                });
-
-                // Clear all existing data before restore to prevent duplicates
-                await apiService.request('/api/clearAll', { method: 'POST' });
-
-                // Push all table data to server via sync
-                if (Object.keys(syncPayload).length > 0) {
-                    // Send each table separately to avoid overwhelming the server
-                    for (const [tableName, rows] of Object.entries(syncPayload)) {
-                        if (rows.length === 0) continue;
-                        for (const row of rows) {
-                            try {
-                                await apiService.request(`/api/${tableName}`, {
-                                    method: 'POST',
-                                    body: JSON.stringify(row)
-                                });
-                            } catch (rowErr: any) {
-                                console.warn(`Warning restoring row in ${tableName}:`, rowErr.message);
-                            }
-                        }
-                    }
-                }
-
-                // Restore KV Store data
-                const kvData = jsonData._kvStore || {};
-                for (const [kvKey, kvValue] of Object.entries(kvData)) {
-                    try {
-                        await apiService.request(`/api/kv/${kvKey}`, {
-                            method: 'POST',
-                            body: JSON.stringify(kvValue)
-                        });
-                    } catch (kvErr: any) {
-                        console.warn(`Warning restoring KV key ${kvKey}:`, kvErr.message);
-                    }
-                }
-
-                showNotification({
-                    type: 'success',
-                    title: 'تمت استعادة النسخة الاحتياطية',
-                    message: `تم استعادة جميع البيانات بنجاح${isV2 ? ' (نسخة كاملة v2)' : ''}`,
-                    sound: 'success',
-                    category: 'system'
-                });
-
-                // Reload to apply restored data
-                window.location.reload();
-            } catch (error) {
-                console.error('Error restoring data:', error);
-                alert('حدث خطأ أثناء استعادة البيانات. تأكد من أن الملف سليم وأن السيرفر يعمل.');
-            }
-        };
-        reader.readAsText(file);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+    const getSnapshotTypeBadge = (type?: string) => {
+        if (type === 'manual') return { label: 'يدوي', cls: 'bg-blue-100 text-blue-800 border-blue-200' };
+        if (type === 'pre_restore') return { label: 'أمان قبل الاستعادة', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+        return { label: 'حفظ تلقائي', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
     };
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold text-gray-800 mb-6">النسخ الاحتياطي والاستعادة</h1>
+        <div className="space-y-8 max-w-5xl mx-auto">
+            <h1 className="text-3xl font-bold text-gray-800">النسخ الاحتياطي والذاكرة الزمنية (Cloud Time-Machine)</h1>
 
-            {/* Backup & Restore Section */}
-            <div className="bg-white p-8 rounded-xl shadow-md max-w-3xl mx-auto mb-8">
-                <h2 className="text-xl font-bold text-gray-800 mb-6 pb-2 border-b flex items-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-                    </svg>
-                    خيارات النسخ الاحتياطي
-                </h2>
-
-                <div className="grid grid-cols-1 gap-8">
-                    {/* Local Backup */}
-                    <div className="bg-gray-50 p-6 rounded-xl border border-gray-200">
-                        <h3 className="font-bold text-lg mb-4 text-gray-700">1. النسخ الاحتياطي المحلي (ملف)</h3>
-                        <p className="text-sm text-gray-500 mb-4">حفظ كافة بيانات النظام على جهازك كملف JSON آمن.</p>
-
-                        <div className="space-y-3">
-                            <button
-                                onClick={handleLocalBackup}
-                                className="w-full bg-green-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-green-700 flex items-center justify-center gap-2 shadow-sm"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                                تنزيل نسخة احتياطية
-                            </button>
-
-                            <div className="relative">
-                                <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".json" className="hidden" />
-                                <button
-                                    onClick={handleRestoreClick}
-                                    className="w-full bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-indigo-700 flex items-center justify-center gap-2 shadow-sm"
-                                >
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                                    </svg>
-                                    استعادة من ملف
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-
-                    {/* SQLite Database Snapshots & Live Restore Points */}
-                    <div className="bg-emerald-50 p-6 rounded-xl border border-emerald-300">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-bold text-lg text-emerald-900 flex items-center gap-2">
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-                                </svg>
-                                3. قاعدة البيانات المركزية ونقاط الاستعادة الفورية (SQLite Snapshots)
-                            </h3>
-                            <span className="text-xs bg-emerald-200 text-emerald-800 font-bold px-2.5 py-1 rounded-full">
-                                ميزة احترافية فائقة السرعة
-                            </span>
-                        </div>
-                        <p className="text-sm text-gray-600 mb-5 leading-relaxed">
-                            تتيح لك هذه الميزة تحميل ملف قاعدة بيانات النظام الفعلي (<code className="font-mono bg-emerald-100 px-1 py-0.5 rounded text-emerald-900">.db</code>) مباشرة، أو إنشاء نقاط استعادة محفوظة على السيرفر والرجوع لأي منها بضغطة زر عند الحاجة.
+            {/* 1. JSON v3 Full Export & Fast Restore */}
+            <div className="bg-white p-6 rounded-2xl shadow-md border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-100">
+                    <div>
+                        <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                            <span>📦</span>
+                            <span>1. النسخ الاحتياطي والاستعادة الكاملة (صيغة JSON v3 الموثوقة)</span>
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-1">
+                            تشمل جميع الجداول (عروض الأسعار، المبيعات، المشتريات، الأصناف، العملاء، الموردين، القيود، أوامر التشغيل، المخزون، والإعدادات).
                         </p>
+                    </div>
+                </div>
 
-                        <div className="flex flex-wrap gap-3 mb-6">
-                            <button
-                                onClick={handleDownloadDb}
-                                className="flex-1 min-w-[200px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                                تنزيل ملف قاعدة البيانات (.db)
-                            </button>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <button
+                        onClick={handleLocalBackup}
+                        className="bg-emerald-600 text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-700 flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    >
+                        <span>⬇️</span>
+                        <span>تنزيل نسخة احتياطية كاملة (JSON v3)</span>
+                    </button>
 
-                            <button
-                                onClick={handleCreateSnapshot}
-                                disabled={isCreatingSnapshot}
-                                className={`flex-1 min-w-[200px] text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all ${
-                                    isCreatingSnapshot ? 'bg-amber-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700'
-                                }`}
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                </svg>
-                                {isCreatingSnapshot ? 'جاري إنشاء النقطة...' : 'إنشاء نقطة استعادة جديدة الآن'}
-                            </button>
+                    <div>
+                        <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".json" className="hidden" />
+                        <button
+                            onClick={handleRestoreClick}
+                            disabled={isRestoring}
+                            className="w-full bg-indigo-600 text-white font-bold py-3.5 px-6 rounded-xl hover:bg-indigo-700 flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                        >
+                            <span>⬆️</span>
+                            <span>{isRestoring ? 'جاري الاستعادة...' : 'استعادة من ملف (مع معاينة قبل التنفيذ)'}</span>
+                        </button>
+                    </div>
+                </div>
 
-                            <button
-                                onClick={fetchSnapshots}
-                                disabled={isLoadingSnapshots}
-                                title="تحديث قائمة نقاط الاستعادة"
-                                className="bg-white hover:bg-gray-100 text-gray-700 font-bold p-2.5 rounded-lg border border-gray-300 shadow-sm flex items-center justify-center"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 text-gray-600 ${isLoadingSnapshots ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        {snapshotMsg && (
-                            <div className={`mb-4 p-3 rounded-lg text-sm font-bold ${
-                                snapshotMsg.type === 'success' ? 'bg-green-100 text-green-800 border border-green-200' : 'bg-red-100 text-red-800 border border-red-200'
-                            }`}>
-                                {snapshotMsg.text}
-                            </div>
-                        )}
-
-                        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
-                            <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 font-bold text-sm text-gray-700 flex justify-between items-center">
-                                <span>نقاط الاستعادة المحفوظة على السيرفر ({snapshots.length})</span>
-                                {isLoadingSnapshots && <span className="text-xs text-gray-500 font-normal">جاري التحميل...</span>}
-                            </div>
-
-                            {snapshots.length === 0 ? (
-                                <div className="p-6 text-center text-sm text-gray-500">
-                                    لا توجد نقاط استعادة حتى الآن. اضغط على زر "إنشاء نقطة استعادة جديدة الآن" لإنشاء نقطة أولى.
-                                </div>
-                            ) : (
-                                <div className="overflow-x-auto max-h-64">
-                                    <table className="w-full text-right text-xs">
-                                        <thead className="bg-gray-100 text-gray-600 sticky top-0">
-                                            <tr>
-                                                <th className="p-2.5">اسم النقطة</th>
-                                                <th className="p-2.5">التاريخ والوقت</th>
-                                                <th className="p-2.5">الحجم</th>
-                                                <th className="p-2.5 text-center">الإجراء</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-gray-100">
-                                            {snapshots.map((snap) => (
-                                                <tr key={snap.name} className="hover:bg-amber-50/50 transition-colors">
-                                                    <td className="p-2.5 font-mono text-gray-800 font-medium" dir="ltr">
-                                                        {snap.name}
-                                                    </td>
-                                                    <td className="p-2.5 text-gray-600">
-                                                        {new Date(snap.mtime).toLocaleString('ar-EG')}
-                                                    </td>
-                                                    <td className="p-2.5 text-gray-600 font-mono" dir="ltr">
-                                                        {(snap.size / 1024).toFixed(1)} KB
-                                                    </td>
-                                                    <td className="p-2.5 text-center">
-                                                        <button
-                                                            onClick={() => handleRestoreSnapshot(snap.name)}
-                                                            className="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3 py-1 rounded text-xs transition-colors flex items-center gap-1 mx-auto"
-                                                        >
-                                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 text-amber-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                                            </svg>
-                                                            استعادة هذه النسخة
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
+                {lastExportSummary && (
+                    <div className="mt-4 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
+                        <div className="font-bold mb-1">✅ ملخص آخر نسخة تم تنزيلها:</div>
+                        <div className="flex flex-wrap gap-3 font-semibold">
+                            <span>عروض الأسعار: {lastExportSummary.quotations || 0}</span>
+                            <span>• المبيعات: {lastExportSummary.sales_invoices || 0}</span>
+                            <span>• المشتريات: {lastExportSummary.purchase_invoices || 0}</span>
+                            <span>• الأصناف: {lastExportSummary.products || 0}</span>
+                            <span>• العملاء: {lastExportSummary.customers || 0}</span>
+                            <span>• الموردين: {lastExportSummary.suppliers || 0}</span>
+                            <span>• القيود: {lastExportSummary.journal_entries || 0}</span>
+                            <span>• مخازن KV: {lastExportSummary.kvKeys || 0}</span>
                         </div>
                     </div>
-                    <div className="bg-blue-50 p-6 rounded-xl border border-blue-200">
-                        <h3 className="font-bold text-lg mb-4 text-blue-800 flex items-center gap-2">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
-                            </svg>
-                            2. النسخ السحابي (Google Sheets)
-                        </h3>
-                        <div className="space-y-3 mb-4">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-600 mb-1">معرف المستند (Sheet ID)</label>
-                                <input
-                                    type="text"
-                                    className="w-full p-2 border rounded text-xs text-left ltr"
-                                    placeholder="e.g. 1BxiMVs0XRA5nFMd..."
-                                    value={googleSheetId}
-                                    onChange={(e) => setGoogleSheetId(e.target.value)}
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-600 mb-1">معرف العميل (Client ID)</label>
-                                <input
-                                    type="text"
-                                    className="w-full p-2 border rounded text-xs text-left ltr"
-                                    placeholder="e.g. 123456789-abc...apps.googleusercontent.com"
-                                    value={googleClientId}
-                                    onChange={(e) => setGoogleClientId(e.target.value)}
-                                />
-                                <p className="text-[10px] text-gray-500 mt-1">
-                                    يجب إدخال Client ID الخاص بمشروعك في Google Cloud للسماح بالوصول.
-                                </p>
-                            </div>
-                            <button onClick={handleSaveConfig} className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200 w-fit">
-                                حفظ الإعدادات
-                            </button>
+                )}
+            </div>
+
+            {/* 2. Auto-Backup & Cloud Time-Machine */}
+            <div className="bg-white p-6 rounded-2xl shadow-md border border-slate-200 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                    <div>
+                        <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                            <span>🕰️</span>
+                            <span>2. الحفظ التلقائي والذاكرة الزمنية على السحابة (Supabase)</span>
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-1">
+                            احتفظ بلقطات تلقائية ويدوية بتواريخها وأوقاتها الدقيقة للرجوع إلى أي لحظة زمنية بضغطة واحدة.
+                        </p>
+                    </div>
+                    <button
+                        onClick={handleCreateSnapshot}
+                        disabled={isCreatingSnapshot}
+                        className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center gap-2 shadow-sm"
+                    >
+                        <span>{isCreatingSnapshot ? '⏳' : '📸'}</span>
+                        <span>{isCreatingSnapshot ? 'جاري حفظ اللقطة...' : 'حفظ نقطة استعادة الآن'}</span>
+                    </button>
+                </div>
+
+                {/* Auto-Backup Config Bar */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            checked={autoConfig.enabled}
+                            onChange={(e) => saveAutoConfig({ ...autoConfig, enabled: e.target.checked })}
+                            className="w-4 h-4 text-emerald-600 rounded"
+                        />
+                        <span className="text-sm font-bold text-slate-800">تفعيل الحفظ التلقائي في السحابة</span>
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-600">التكرار:</span>
+                            <select
+                                value={autoConfig.intervalHours}
+                                onChange={(e) => saveAutoConfig({ ...autoConfig, intervalHours: Number(e.target.value) as 1 | 6 | 24 })}
+                                className="p-1.5 border border-slate-300 rounded-lg bg-white font-bold"
+                            >
+                                <option value={1}>كل ساعة</option>
+                                <option value={6}>كل 6 ساعات</option>
+                                <option value={24}>يومياً</option>
+                            </select>
                         </div>
 
-                        <button
-                            onClick={handleGoogleBackup}
-                            disabled={isBackupLoading}
-                            className={`w-full text-white font-bold py-3 px-6 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all ${isBackupLoading ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
-                                }`}
-                        >
-                            {isBackupLoading ? (
-                                <span>جاري المصادقة والنسخ...</span>
-                            ) : (
-                                <>
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                        <path fillRule="evenodd" d="M2 5a2 2 0 012-2h8a2 2 0 012 2v10a2 2 0 002 2H4a2 2 0 01-2-2V5zm3 1h6v4H5V6zm6 6H5v2h6v-2z" clipRule="evenodd" />
-                                        <path d="M15 7h1a2 2 0 012 2v5.5a1.5 1.5 0 01-3 0V7z" />
-                                    </svg>
-                                    بدء النسخ الاحتياطي (مصادقة + نسخ)
-                                </>
-                            )}
-                        </button>
-                        {backupStatus && (
-                            <div className={`mt-3 text-xs font-bold text-center p-2 rounded ${backupStatus.includes('خطأ') ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                                {backupStatus}
-                            </div>
+                        <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-600">الاحتفاظ بآخر:</span>
+                            <select
+                                value={autoConfig.maxKeep}
+                                onChange={(e) => saveAutoConfig({ ...autoConfig, maxKeep: Number(e.target.value) })}
+                                className="p-1.5 border border-slate-300 rounded-lg bg-white font-bold"
+                            >
+                                <option value={15}>15 نسخة</option>
+                                <option value={30}>30 نسخة</option>
+                                <option value={60}>60 نسخة</option>
+                            </select>
+                        </div>
+
+                        {autoConfig.lastRunAt && (
+                            <span className="text-slate-500">
+                                آخر حفظ تلقائي: {new Date(autoConfig.lastRunAt).toLocaleString('ar-EG')}
+                            </span>
                         )}
                     </div>
                 </div>
+
+                {snapshotMsg && (
+                    <div className={`p-3 rounded-xl text-xs font-bold border ${
+                        snapshotMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
+                    }`}>
+                        {snapshotMsg.text}
+                    </div>
+                )}
+
+                {/* Timeline Filter */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                        <label className="text-xs font-bold text-slate-600">تصفية بالتاريخ:</label>
+                        <input
+                            type="date"
+                            value={dateFilter}
+                            onChange={(e) => setDateFilter(e.target.value)}
+                            className="p-1.5 text-xs border border-slate-300 rounded-lg"
+                        />
+                        {dateFilter && (
+                            <button onClick={() => setDateFilter('')} className="text-xs text-blue-600 hover:underline font-bold">
+                                عرض الكل
+                            </button>
+                        )}
+                    </div>
+                    <button onClick={fetchSnapshots} className="text-xs font-bold text-slate-600 hover:text-blue-600">
+                        🔄 تحديث القائمة ({filteredSnapshots.length})
+                    </button>
+                </div>
+
+                {/* Snapshots Timeline Table */}
+                {isLoadingSnapshots ? (
+                    <div className="text-center py-8 text-sm text-gray-500">جاري تحميل الذاكرة الزمنية...</div>
+                ) : filteredSnapshots.length === 0 ? (
+                    <div className="text-center py-8 text-sm text-gray-400 border border-dashed rounded-xl">
+                        لا توجد نقاط استعادة محفوظة حالياً. اضغط «حفظ نقطة استعادة الآن» لإنشاء أول نقطة.
+                    </div>
+                ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-96 overflow-y-auto">
+                        {filteredSnapshots.map((snap) => {
+                            const badge = getSnapshotTypeBadge(snap.snapshotType);
+                            const sum = snap.summary || {};
+                            return (
+                                <div key={snap.id || snap.name} className="p-4 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="font-bold text-sm text-slate-800">
+                                                {snap.createdAt ? new Date(snap.createdAt).toLocaleString('ar-EG') : (snap.name || snap.id)}
+                                            </span>
+                                            <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${badge.cls}`}>
+                                                {badge.label}
+                                            </span>
+                                            {snap.isPinned && (
+                                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                                                    📌 مثبتة
+                                                </span>
+                                            )}
+                                            {snap.createdBy && (
+                                                <span className="text-[11px] text-slate-500">بواسطة: {snap.createdBy}</span>
+                                            )}
+                                        </div>
+                                        <div className="text-[11px] text-slate-600 flex flex-wrap gap-3">
+                                            <span>الإجمالي: <strong>{snap.totalRecords ?? 0}</strong></span>
+                                            {sum.quotations !== undefined && <span>عروض أسعار: {sum.quotations}</span>}
+                                            {sum.sales_invoices !== undefined && <span>مبيعات: {sum.sales_invoices}</span>}
+                                            {sum.purchase_invoices !== undefined && <span>مشتريات: {sum.purchase_invoices}</span>}
+                                            {sum.products !== undefined && <span>أصناف: {sum.products}</span>}
+                                            {sum.customers !== undefined && <span>عملاء: {sum.customers}</span>}
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        {snap.id && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleTogglePin(snap)}
+                                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border ${
+                                                    snap.isPinned ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                                title="تثبيت النسخة لمنع حذفها تلقائياً"
+                                            >
+                                                📌
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRestoreSnapshot(snap)}
+                                            disabled={isRestoring}
+                                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs disabled:opacity-50"
+                                        >
+                                            ⏪ استعادة لهذه النقطة
+                                        </button>
+                                        {snap.id && !snap.isPinned && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteSnapshot(snap)}
+                                                className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200"
+                                                title="حذف"
+                                            >
+                                                🗑️
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
+
+            {/* 3. Google Sheets Backup */}
+            <div className="bg-white p-6 rounded-2xl shadow-md border border-slate-200">
+                <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
+                    <span>📊</span>
+                    <span>3. النسخ الاحتياطي السحابي (Google Sheets)</span>
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                    <input
+                        type="text"
+                        value={googleSheetId}
+                        onChange={(e) => setGoogleSheetId(e.target.value)}
+                        placeholder="معرف جدول البيانات (Sheet ID)"
+                        className="p-2.5 border border-gray-300 rounded-lg text-sm"
+                    />
+                    <input
+                        type="text"
+                        value={googleClientId}
+                        onChange={(e) => setGoogleClientId(e.target.value)}
+                        placeholder="معرف العميل (Google Client ID)"
+                        className="p-2.5 border border-gray-300 rounded-lg text-sm"
+                    />
+                </div>
+                <div className="flex flex-wrap gap-3">
+                    <button onClick={handleSaveConfig} className="bg-gray-800 text-white font-bold py-2 px-4 rounded-lg text-sm hover:bg-gray-900">
+                        حفظ الإعدادات
+                    </button>
+                    <button
+                        onClick={handleGoogleBackup}
+                        disabled={isBackupLoading}
+                        className="bg-blue-600 text-white font-bold py-2 px-5 rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50"
+                    >
+                        {isBackupLoading ? 'جاري الرفع...' : 'رفع نسخة إلى Google Sheets'}
+                    </button>
+                </div>
+                {backupStatus && <p className="mt-3 text-xs font-bold text-blue-800">{backupStatus}</p>}
+            </div>
+
+            {/* Pre-Restore Preview & Confirmation Modal */}
+            {pendingRestore && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-[100] flex items-center justify-center p-4" dir="rtl">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
+                        <div className="bg-indigo-900 text-white px-6 py-4 flex items-center justify-between">
+                            <div>
+                                <h3 className="text-lg font-bold">معاينة النسخة الاحتياطية قبل الاستعادة</h3>
+                                <p className="text-xs text-indigo-200">{pendingRestore.fileName}</p>
+                            </div>
+                            <button onClick={() => setPendingRestore(null)} className="text-xl font-bold px-2">✕</button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                                🛡️ سيقوم النظام تلقائياً بحفظ نسخة أمان للحالة الحالية على السحابة قبل تطبيق هذه النسخة.
+                            </div>
+                            {pendingRestore.exportedAt && (
+                                <p className="text-xs text-slate-600">
+                                    تاريخ النسخة: <strong>{new Date(pendingRestore.exportedAt).toLocaleString('ar-EG')}</strong> (الإصدار v{pendingRestore.version})
+                                </p>
+                            )}
+                            <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <div>عروض الأسعار: <strong>{pendingRestore.summary.quotations || 0}</strong></div>
+                                <div>فواتير المبيعات: <strong>{pendingRestore.summary.sales_invoices || 0}</strong></div>
+                                <div>فواتير المشتريات: <strong>{pendingRestore.summary.purchase_invoices || 0}</strong></div>
+                                <div>الأصناف: <strong>{pendingRestore.summary.products || 0}</strong></div>
+                                <div>العملاء: <strong>{pendingRestore.summary.customers || 0}</strong></div>
+                                <div>الموردين: <strong>{pendingRestore.summary.suppliers || 0}</strong></div>
+                                <div>قيود اليومية: <strong>{pendingRestore.summary.journal_entries || 0}</strong></div>
+                                <div>مخازن KV: <strong>{pendingRestore.summary.kvKeys || 0}</strong></div>
+                            </div>
+                            <div className="text-sm font-bold text-slate-800">
+                                إجمالي السجلات بالملف: <span className="text-indigo-700">{pendingRestore.summary.total}</span> سجل
+                            </div>
+                        </div>
+                        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex justify-end gap-3">
+                            <button
+                                onClick={() => setPendingRestore(null)}
+                                disabled={isRestoring}
+                                className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 hover:bg-slate-300 text-slate-700"
+                            >
+                                إلغاء
+                            </button>
+                            <button
+                                onClick={handleConfirmRestoreFromFile}
+                                disabled={isRestoring}
+                                className="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md disabled:opacity-50"
+                            >
+                                {isRestoring ? '⏳ جاري الاستعادة...' : '✅ تأكيد واستعادة البيانات الآن'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

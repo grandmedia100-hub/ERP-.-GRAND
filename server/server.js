@@ -765,6 +765,143 @@ app.post("/api/migration/upload-local", async (req, res) => {
 });
 
 // --- Database Backup & Restore Points API ---
+async function buildPostgresFullExport() {
+    const allTables = {};
+    for (const table of ALLOWED_TABLES) {
+        allTables[table] = await pgDb.selectTable(table, "all", BRANCH_TABLES);
+    }
+    const kvData = await pgDb.getAllKv();
+    return {
+        meta: {
+            exportedAt: new Date().toISOString(),
+            version: 3,
+            format: "full-export",
+            database: "supabase"
+        },
+        tables: allTables,
+        kvStore: kvData
+    };
+}
+
+async function createPostgresSnapshot(snapshotType = "manual", createdBy = "النظام", maxKeep = 30) {
+    const exportData = await buildPostgresFullExport();
+    const summary = {};
+    let totalRecords = 0;
+    for (const [tbl, rows] of Object.entries(exportData.tables || {})) {
+        const count = Array.isArray(rows) ? rows.length : 0;
+        summary[tbl] = count;
+        totalRecords += count;
+    }
+    summary.kvKeys = Object.keys(exportData.kvStore || {}).length;
+
+    const id = `SNAP-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const createdAt = new Date().toISOString();
+    await pgDb.pool.query(
+        `INSERT INTO backup_snapshots (id, "createdAt", "snapshotType", "createdBy", "isPinned", "totalRecords", summary, data)
+         VALUES ($1, $2, $3, $4, false, $5, $6::jsonb, $7::jsonb)`,
+        [id, createdAt, snapshotType, createdBy, totalRecords, JSON.stringify(summary), JSON.stringify(exportData)]
+    );
+
+    if (snapshotType.startsWith("auto_")) {
+        await pgDb.pool.query(
+            `DELETE FROM backup_snapshots
+             WHERE id IN (
+                 SELECT id FROM backup_snapshots
+                 WHERE "isPinned" = false AND "snapshotType" LIKE 'auto_%'
+                 ORDER BY "createdAt" DESC
+                 OFFSET $1
+             )`,
+            [maxKeep]
+        );
+    }
+
+    return { id, snapshot: id, createdAt, totalRecords, summary };
+}
+
+async function restorePostgresFull(tables = {}, kvStore = {}, createSafetySnapshot = true, createdBy = "استعادة") {
+    if (createSafetySnapshot) {
+        try { await createPostgresSnapshot("pre_restore", createdBy); } catch (e) {}
+    }
+
+    await pgDb.clearAll([...ALLOWED_TABLES, "kv_store"]);
+
+    let restoredRows = 0;
+    let failedRows = 0;
+    const errors = [];
+
+    for (const [tableName, rows] of Object.entries(tables)) {
+        if (!ALLOWED_TABLES.includes(tableName) || !Array.isArray(rows)) continue;
+        for (const row of rows) {
+            if (!row || !row.id) continue;
+            try {
+                await pgDb.upsertRow(tableName, row);
+                restoredRows++;
+            } catch (err) {
+                failedRows++;
+                errors.push(`${tableName}[${row.id}]: ${err.message}`);
+            }
+        }
+    }
+
+    for (const [kvKey, kvVal] of Object.entries(kvStore || {})) {
+        if (!kvKey) continue;
+        try {
+            await pgDb.setKv(kvKey, kvVal);
+        } catch (err) {
+            errors.push(`kv_store[${kvKey}]: ${err.message}`);
+        }
+    }
+
+    return { success: true, restoredRows, failedRows, errors };
+}
+
+app.post("/api/backup/restore-full", async (req, res) => {
+    const { tables = {}, kvStore = {}, createSafetySnapshot = true, createdBy = "المستخدم" } = req.body || {};
+    if (usePostgres && pgDb) {
+        try {
+            const result = await restorePostgresFull(tables, kvStore, createSafetySnapshot, createdBy);
+            return res.json(result);
+        } catch (err) {
+            return res.status(500).json({ success: false, error: err.message });
+        }
+    }
+    try {
+        await new Promise((resolve, reject) => {
+            db.serialize(() => {
+                db.run("BEGIN TRANSACTION");
+                [...ALLOWED_TABLES, "kv_store"].forEach(t => db.run("DELETE FROM " + t));
+                db.run("COMMIT", (err) => (err ? reject(err) : resolve()));
+            });
+        });
+        let restoredRows = 0;
+        for (const [tableName, rows] of Object.entries(tables)) {
+            if (!ALLOWED_TABLES.includes(tableName) || !Array.isArray(rows)) continue;
+            const cols = getTableColumns(tableName);
+            const placeholders = cols.map(() => "?").join(",");
+            const sql = `INSERT OR REPLACE INTO ${tableName} (${cols.join(",")}) VALUES (${placeholders})`;
+            for (const row of rows) {
+                if (!row || !row.id) continue;
+                await new Promise((resolve) => {
+                    db.run(sql, getRowValues(tableName, row), () => { restoredRows++; resolve(); });
+                });
+            }
+        }
+        for (const [kvKey, kvVal] of Object.entries(kvStore || {})) {
+            if (!kvKey) continue;
+            await new Promise((resolve) => {
+                db.run(
+                    "INSERT INTO kv_store (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [kvKey, JSON.stringify(kvVal)],
+                    () => resolve()
+                );
+            });
+        }
+        res.json({ success: true, restoredRows, failedRows: 0, errors: [] });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.get("/api/backup/download-db", (req, res) => {
     const fs = require("fs");
     if (!fs.existsSync(dbPath)) {
@@ -774,7 +911,16 @@ app.get("/api/backup/download-db", (req, res) => {
     res.download(dbPath, `mediahive-backup-${dateStr}.db`);
 });
 
-app.post("/api/backup/create-snapshot", (req, res) => {
+app.post("/api/backup/create-snapshot", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const { snapshotType = "manual", createdBy = "المستخدم", maxKeep = 30 } = req.body || {};
+            const snap = await createPostgresSnapshot(snapshotType, createdBy, maxKeep);
+            return res.json({ success: true, ...snap });
+        } catch (err) {
+            return res.status(500).json({ success: false, error: err.message });
+        }
+    }
     const fs = require("fs");
     const backupsDir = path.join(dataDir, "backups");
     if (!fs.existsSync(backupsDir)) {
@@ -801,7 +947,20 @@ app.post("/api/backup/create-snapshot", (req, res) => {
     });
 });
 
-app.get("/api/backup/list-snapshots", (req, res) => {
+app.get("/api/backup/list-snapshots", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const r = await pgDb.pool.query(
+                `SELECT id, "createdAt", "snapshotType", "createdBy", "isPinned", "totalRecords", summary
+                 FROM backup_snapshots
+                 ORDER BY "createdAt" DESC
+                 LIMIT 60`
+            );
+            return res.json({ snapshots: r.rows || [] });
+        } catch (err) {
+            return res.status(500).json({ error: err.message, snapshots: [] });
+        }
+    }
     const fs = require("fs");
     const backupsDir = path.join(dataDir, "backups");
     if (!fs.existsSync(backupsDir)) {
@@ -823,7 +982,20 @@ app.get("/api/backup/list-snapshots", (req, res) => {
     res.json({ snapshots });
 });
 
-app.post("/api/backup/restore-snapshot", (req, res) => {
+app.post("/api/backup/restore-snapshot", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const snapId = req.body?.id || req.body?.filename;
+            if (!snapId) return res.status(400).json({ error: "Snapshot ID required" });
+            const r = await pgDb.pool.query(`SELECT id, data FROM backup_snapshots WHERE id = $1`, [snapId]);
+            if (!r.rows || r.rows.length === 0) return res.status(404).json({ error: "Snapshot not found" });
+            const snapData = r.rows[0].data || {};
+            const result = await restorePostgresFull(snapData.tables || {}, snapData.kvStore || {}, true, req.body?.createdBy || "استعادة زمنية");
+            return res.json(result);
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
     const { filename } = req.body;
     if (!filename) return res.status(400).json({ error: "Filename required" });
     const fs = require("fs");
@@ -839,6 +1011,31 @@ app.post("/api/backup/restore-snapshot", (req, res) => {
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+app.post("/api/backup/toggle-pin", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            const { id, isPinned } = req.body || {};
+            await pgDb.pool.query(`UPDATE backup_snapshots SET "isPinned" = $1 WHERE id = $2`, [Boolean(isPinned), id]);
+            return res.json({ success: true });
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    res.json({ success: false });
+});
+
+app.delete("/api/backup/snapshot/:id", async (req, res) => {
+    if (usePostgres && pgDb) {
+        try {
+            await pgDb.pool.query(`DELETE FROM backup_snapshots WHERE id = $1`, [req.params.id]);
+            return res.json({ success: true });
+        } catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    res.json({ success: false });
 });
 
 // Generic Table CRUD with Branch Support & Automated Mirroring

@@ -25,7 +25,7 @@ DECLARE
         'treasury_transfers', 'expenses', 'journal_entries', 'partner_transactions',
         'fixed_assets', 'depreciation_entries', 'stock_transactions',
         'bills_of_materials', 'production_plans', 'production_orders',
-        'printing_job_orders', 'consolidated_vendor_invoices'
+        'printing_job_orders', 'consolidated_vendor_invoices', 'backup_snapshots'
     ];
 BEGIN
     FOREACH tbl IN ARRAY erp_tables LOOP

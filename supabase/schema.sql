@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS kv_store (
     "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS backup_snapshots (
+    id TEXT PRIMARY KEY,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "snapshotType" TEXT NOT NULL DEFAULT 'manual', -- 'auto_hourly' | 'auto_6h' | 'auto_daily' | 'manual' | 'pre_restore'
+    "createdBy" TEXT,
+    "isPinned" BOOLEAN NOT NULL DEFAULT false,
+    "totalRecords" INTEGER NOT NULL DEFAULT 0,
+    summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
 -- ============================================================================
 -- 2. MASTER DATA (ACCOUNTS, WAREHOUSES, PRODUCTS, CUSTOMERS, SUPPLIERS, PARTNERS)
 -- ============================================================================

@@ -560,6 +560,53 @@ const App: React.FC = () => {
             .catch(() => {});
     }, [dbHealth.connected]);
 
+    // 🕰️ Automatic Cloud Snapshot Scheduler (الحفظ التلقائي للنسخ الاحتياطية)
+    useEffect(() => {
+        if (!dbHealth.connected) return;
+        let isRunning = false;
+
+        const runAutoBackupIfDue = async () => {
+            if (isRunning) return;
+            try {
+                const raw = localStorage.getItem('erp_auto_backup_config_v1');
+                const cfg = raw ? JSON.parse(raw) : { enabled: true, intervalHours: 6, maxKeep: 30 };
+                if (!cfg.enabled) return;
+
+                const intervalMs = (Number(cfg.intervalHours) || 6) * 3600 * 1000;
+                const lastRun = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0;
+                if (Date.now() - lastRun < intervalMs) return;
+
+                isRunning = true;
+                const snapshotType = cfg.intervalHours === 1 ? 'auto_hourly' : cfg.intervalHours === 6 ? 'auto_6h' : 'auto_daily';
+                const res = await apiService.request('/api/backup/create-snapshot', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        snapshotType,
+                        createdBy: currentUser?.fullName || currentUser?.username || 'حفظ تلقائي',
+                        maxKeep: Number(cfg.maxKeep) || 30
+                    })
+                });
+                if (res?.success) {
+                    localStorage.setItem('erp_auto_backup_config_v1', JSON.stringify({
+                        ...cfg,
+                        lastRunAt: new Date().toISOString()
+                    }));
+                }
+            } catch {
+                // Silent background retry on next tick
+            } finally {
+                isRunning = false;
+            }
+        };
+
+        const initialTimer = setTimeout(runAutoBackupIfDue, 8000);
+        const periodicTimer = setInterval(runAutoBackupIfDue, 5 * 60 * 1000);
+        return () => {
+            clearTimeout(initialTimer);
+            clearInterval(periodicTimer);
+        };
+    }, [dbHealth.connected, currentUser]);
+
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

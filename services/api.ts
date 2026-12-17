@@ -41,14 +41,45 @@ const TABLE_KNOWN_FIELDS: Record<string, string[]> = {
     accounts: ['id', 'code', 'name', 'type', 'statementType', 'isGroup', 'parentId', 'isSystem', 'linkedWarehouseId', 'branchId']
 };
 
+const BOOLEAN_FIELDS = new Set([
+    'isCreditLocked', 'isIntercompany', 'isExpense', 'receivedByOtherBranch',
+    'paidByOtherBranch', 'showTotalInPrint', 'isGroup', 'isSystem'
+]);
+
+const NUMERIC_FIELDS = new Set([
+    'costPrice', 'salePrice', 'quantity', 'minQuantity', 'lowStockThreshold',
+    'defaultOrderQuantity', 'openingBalance', 'creditLimit', 'creditPeriodDays',
+    'subTotal', 'discountValue', 'taxRate', 'taxAmount', 'total', 'amount', 'fee',
+    'sharePercentage', 'version'
+]);
+
+const JSON_FIELDS = new Set([
+    'items', 'lines', 'permissions', 'notesDetails', 'printOptions',
+    'paymentSchedule', 'operationsTemplate', 'paperSpecs', 'prepressDetails'
+]);
+
 function sanitizeRowForSupabase(table: string, row: any) {
     const allowed = TABLE_KNOWN_FIELDS[table];
     if (!allowed) return row;
     const clean: Record<string, any> = {};
     for (const key of allowed) {
-        if (row[key] !== undefined) {
-            clean[key] = row[key];
+        if (row[key] === undefined) continue;
+        let val = row[key];
+        if (BOOLEAN_FIELDS.has(key)) {
+            val = val === true || val === 1 || val === '1' || val === 'true';
+        } else if (NUMERIC_FIELDS.has(key)) {
+            if (val === null || val === '') {
+                val = key === 'version' ? 1 : (key === 'creditPeriodDays' || key === 'defaultOrderQuantity' ? null : 0);
+            } else {
+                const n = Number(val);
+                val = Number.isFinite(n) ? n : 0;
+            }
+        } else if (JSON_FIELDS.has(key)) {
+            if (typeof val === 'string') {
+                try { val = JSON.parse(val); } catch { val = key === 'notesDetails' || key === 'printOptions' ? null : []; }
+            }
         }
+        clean[key] = val;
     }
     if (BRANCH_SCOPED_TABLES.has(table) && !clean.branchId) {
         clean.branchId = 'main';
@@ -137,6 +168,163 @@ class ApiService {
                 const pk = tbl === 'kv_store' ? 'key' : 'id';
                 await client.from(tbl).delete().neq(pk, '__never_match__');
             }
+            return { success: true };
+        }
+
+        // Batch Restore Endpoint (Fast & Idempotent)
+        if (pathPart === '/api/backup/restore-full' && method === 'POST') {
+            const { tables = {}, kvStore = {}, createSafetySnapshot = true, createdBy = 'المستخدم' } = body || {};
+            if (createSafetySnapshot) {
+                try {
+                    await this.handleDirectSupabaseRequest('/api/backup/create-snapshot', {
+                        method: 'POST',
+                        body: { snapshotType: 'pre_restore', createdBy }
+                    });
+                } catch (e) { console.warn('Pre-restore snapshot skipped:', e); }
+            }
+
+            // Clear existing tables
+            for (const tbl of [...Object.keys(TABLE_KNOWN_FIELDS), 'kv_store']) {
+                const pk = tbl === 'kv_store' ? 'key' : 'id';
+                await client.from(tbl).delete().neq(pk, '__never_match__');
+            }
+
+            let restoredRows = 0;
+            let failedRows = 0;
+            const errors: string[] = [];
+
+            for (const [tableName, rows] of Object.entries(tables)) {
+                if (!TABLE_KNOWN_FIELDS[tableName] || !Array.isArray(rows) || rows.length === 0) continue;
+                const cleanRows = rows
+                    .filter((r: any) => r && r.id)
+                    .map((r: any) => sanitizeRowForSupabase(tableName, r));
+
+                for (let i = 0; i < cleanRows.length; i += 50) {
+                    const batch = cleanRows.slice(i, i + 50);
+                    const { error } = await client.from(tableName).upsert(batch, { onConflict: 'id' });
+                    if (error) {
+                        // Fallback row-by-row if batch fails
+                        for (const row of batch) {
+                            const { error: rowErr } = await client.from(tableName).upsert(row, { onConflict: 'id' });
+                            if (rowErr) {
+                                failedRows++;
+                                errors.push(`${tableName}[${row.id}]: ${rowErr.message}`);
+                            } else {
+                                restoredRows++;
+                            }
+                        }
+                    } else {
+                        restoredRows += batch.length;
+                    }
+                }
+            }
+
+            const kvEntries = Object.entries(kvStore || {}).filter(([k]) => Boolean(k));
+            if (kvEntries.length > 0) {
+                const kvRows = kvEntries.map(([key, value]) => ({
+                    key,
+                    value,
+                    updatedAt: new Date().toISOString()
+                }));
+                const { error: kvErr } = await client.from('kv_store').upsert(kvRows, { onConflict: 'key' });
+                if (kvErr) errors.push(`kv_store: ${kvErr.message}`);
+            }
+
+            return { success: true, restoredRows, failedRows, errors };
+        }
+
+        // Cloud Snapshots (Time Machine)
+        if (pathPart === '/api/backup/list-snapshots' && method === 'GET') {
+            const { data, error } = await client
+                .from('backup_snapshots')
+                .select('id, "createdAt", "snapshotType", "createdBy", "isPinned", "totalRecords", summary')
+                .order('createdAt', { ascending: false })
+                .limit(60);
+            if (error) throw new Error(error.message);
+            return { snapshots: data || [] };
+        }
+
+        if (pathPart === '/api/backup/create-snapshot' && method === 'POST') {
+            const snapshotType = body?.snapshotType || 'manual';
+            const createdBy = body?.createdBy || 'النظام';
+            const maxKeep = Number(body?.maxKeep || 30);
+
+            const exportData = await this.handleDirectSupabaseRequest('/api/backup/full-export', { method: 'GET' });
+            const summary: Record<string, number> = {};
+            let totalRecords = 0;
+            for (const [tbl, rows] of Object.entries(exportData.tables || {})) {
+                const count = Array.isArray(rows) ? rows.length : 0;
+                summary[tbl] = count;
+                totalRecords += count;
+            }
+            const kvCount = Object.keys(exportData.kvStore || {}).length;
+            summary.kvKeys = kvCount;
+
+            const id = `SNAP-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+            const snapshotRow = {
+                id,
+                createdAt: new Date().toISOString(),
+                snapshotType,
+                createdBy,
+                isPinned: false,
+                totalRecords,
+                summary,
+                data: exportData
+            };
+            const { error } = await client.from('backup_snapshots').insert(snapshotRow);
+            if (error) throw new Error(error.message);
+
+            // Auto-prune old unpinned auto snapshots
+            if (snapshotType.startsWith('auto_')) {
+                const { data: allSnaps } = await client
+                    .from('backup_snapshots')
+                    .select('id, "isPinned", "snapshotType", "createdAt"')
+                    .eq('isPinned', false)
+                    .like('snapshotType', 'auto_%')
+                    .order('createdAt', { ascending: false });
+                if (allSnaps && allSnaps.length > maxKeep) {
+                    const toDelete = allSnaps.slice(maxKeep).map((s: any) => s.id);
+                    if (toDelete.length > 0) {
+                        await client.from('backup_snapshots').delete().in('id', toDelete);
+                    }
+                }
+            }
+
+            return { success: true, id, snapshot: id, totalRecords, summary, createdAt: snapshotRow.createdAt };
+        }
+
+        if (pathPart === '/api/backup/restore-snapshot' && method === 'POST') {
+            const snapId = body?.id || body?.filename;
+            if (!snapId) throw new Error('Snapshot ID required');
+            const { data: snap, error } = await client
+                .from('backup_snapshots')
+                .select('id, data')
+                .eq('id', snapId)
+                .single();
+            if (error || !snap?.data) throw new Error(error?.message || 'لم يتم العثور على نقطة الاستعادة');
+
+            return await this.handleDirectSupabaseRequest('/api/backup/restore-full', {
+                method: 'POST',
+                body: {
+                    tables: snap.data.tables || {},
+                    kvStore: snap.data.kvStore || {},
+                    createSafetySnapshot: true,
+                    createdBy: body?.createdBy || 'استعادة زمنية'
+                }
+            });
+        }
+
+        if (pathPart === '/api/backup/toggle-pin' && method === 'POST') {
+            const { id, isPinned } = body || {};
+            const { error } = await client.from('backup_snapshots').update({ isPinned: Boolean(isPinned) }).eq('id', id);
+            if (error) throw new Error(error.message);
+            return { success: true };
+        }
+
+        if (pathPart.startsWith('/api/backup/snapshot/') && method === 'DELETE') {
+            const snapId = decodeURIComponent(pathPart.slice('/api/backup/snapshot/'.length));
+            const { error } = await client.from('backup_snapshots').delete().eq('id', snapId);
+            if (error) throw new Error(error.message);
             return { success: true };
         }
 
