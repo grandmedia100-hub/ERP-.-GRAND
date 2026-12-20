@@ -169,7 +169,7 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
             <span>📷</span>
             <span>حفظ صورة (JPEG)</span>
           </button>
-          <button type="button" onclick="window.close()" class="np-btn np-btn-close">
+          <button type="button" onclick="closeReportPreview()" class="np-btn np-btn-close">
             <span>✕ إغلاق</span>
           </button>
         </div>
@@ -180,6 +180,14 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
   const exportScript = `
     <script src="${origin}/html-to-image.js"></script>
     <script>
+      function closeReportPreview() {
+        if (window.self !== window.top && window.parent) {
+          window.parent.postMessage({ type: 'erp:close-report-preview' }, '*');
+        } else {
+          window.close();
+        }
+      }
+
       function downloadReportImage(format, btn) {
         format = format || 'png';
         var area = document.getElementById('report-capture-area');
@@ -302,15 +310,52 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
   return html;
 }
 
+let overlayMessageListenerAttached = false;
+
+function removeInPageReportOverlay() {
+  const existing = document.getElementById('erp-report-preview-overlay');
+  if (existing) existing.remove();
+}
+
+function openInPageReportOverlay(enhancedHtml: string) {
+  removeInPageReportOverlay();
+
+  if (!overlayMessageListenerAttached) {
+    overlayMessageListenerAttached = true;
+    window.addEventListener('message', (ev) => {
+      if (ev?.data?.type === 'erp:close-report-preview') {
+        removeInPageReportOverlay();
+      }
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        removeInPageReportOverlay();
+      }
+    });
+  }
+
+  const overlay = document.createElement('div');
+  overlay.id = 'erp-report-preview-overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#525659;display:flex;flex-direction:column;';
+
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#525659;';
+  iframe.srcdoc = enhancedHtml;
+
+  overlay.appendChild(iframe);
+  document.body.appendChild(overlay);
+}
+
 /**
- * Opens a new browser window displaying the report with the unified
- * Print / PDF / PNG / JPEG export toolbar.
+ * Opens the report with the unified Print / PDF / PNG / JPEG export toolbar.
+ * Uses a popup window if allowed, and automatically falls back to a full-screen
+ * in-page preview overlay if the browser blocks pop-ups (never fails silently).
  */
 export function openReportExportWindow(rawHtml: string, options: ReportExportOptions = {}): Window | null {
   const enhancedHtml = enhanceReportHtml(rawHtml, options);
   const win = window.open('', '_blank');
   if (!win) {
-    alert('يرجى السماح بالنوافذ المنبثقة (Pop-ups) لطباعة التقرير أو حفظه كصورة / PDF.');
+    openInPageReportOverlay(enhancedHtml);
     return null;
   }
   win.document.open();
