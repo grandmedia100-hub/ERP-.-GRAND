@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect } from 'react';
 import type { Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, CompanyInfo, Expense, Partner, PartnerTransaction, JournalEntry, Account } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface TrialBalanceModalProps {
   onClose: () => void;
@@ -235,10 +236,10 @@ const TrialBalanceModal: React.FC<TrialBalanceModalProps> = ({
         </body>
       </html>
     `;
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: 'ميزان المراجعة',
+      fileName: `ميزان_المراجعة_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { CompanyInfo, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface TreasuryStatementModalProps {
     onClose: () => void;
@@ -199,10 +200,10 @@ const TreasuryStatementModal: React.FC<TreasuryStatementModalProps> = ({
             </body>
           </html>
         `;
-        const printWindow = window.open('', '_blank');
-        printWindow?.document.write(printContent);
-        printWindow?.document.close();
-        printWindow?.print();
+        openReportExportWindow(printContent, {
+            title: 'كشف حساب الخزينة',
+            fileName: `كشف_حساب_الخزينة_${new Date().toISOString().split('T')[0]}`
+        });
     };
 
     return (

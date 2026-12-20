@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect } from 'react';
 import type { SalesInvoice, PurchaseInvoice, JournalEntry } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface IncomeStatementModalProps {
     onClose: () => void;
@@ -148,18 +149,10 @@ const IncomeStatementModal: React.FC<IncomeStatementModalProps> = ({ onClose, sa
           </html>
         `;
 
-        const printWindow = window.open('', '_blank');
-        if (!printWindow) {
-            alert('يرجى السماح بالنوافذ المنبثقة لطباعة التقرير');
-            return;
-        }
-        printWindow.document.write(printContent);
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => {
-            printWindow.print();
-            printWindow.close();
-        }, 250);
+        openReportExportWindow(printContent, {
+            title: 'قائمة الدخل (الأرباح والخسائر)',
+            fileName: `قائمة_الدخل_${new Date().toISOString().split('T')[0]}`
+        });
     };
 
     return (

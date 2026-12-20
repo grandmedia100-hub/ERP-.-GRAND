@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, CompanyInfo, Partner, PartnerTransaction } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface BalancesReportModalProps {
   onClose: () => void;
@@ -133,10 +134,10 @@ const BalancesReportModal: React.FC<BalancesReportModalProps> = ({
         </body>
       </html>
     `;
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: activeTab === 'customers' ? 'تقرير أرصدة العملاء' : activeTab === 'suppliers' ? 'تقرير أرصدة الموردين' : 'تقرير أرصدة الشركاء',
+      fileName: `تقرير_الأرصدة_${activeTab}_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

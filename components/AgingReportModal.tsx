@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect } from 'react';
 import type { Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface AgingReportModalProps {
     onClose: () => void;
@@ -144,8 +145,8 @@ const AgingReportModal: React.FC<AgingReportModalProps> = ({
         const companyInfoString = localStorage.getItem('companyInfo');
         const companyInfo = companyInfoString ? JSON.parse(companyInfoString) : { name: 'Company', logo: '' };
 
-        const printWindow = window.open('', '_blank');
-        printWindow?.document.write(`
+        const printContent = `
+
         <html>
           <head>
             <title>تقرير أعمار الديون</title>
@@ -218,9 +219,9 @@ const AgingReportModal: React.FC<AgingReportModalProps> = ({
             </table>
           </body>
         </html>
-      `);
-        printWindow?.document.close();
-        printWindow?.print();
+      `;
+        openReportExportWindow(printContent, { title: 'تقرير أعمار الديون (Aging Report)', fileName: `تقرير_أعمار_الديون_${new Date().toISOString().split('T')[0]}` });
+
     };
 
     return (

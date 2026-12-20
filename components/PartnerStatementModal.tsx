@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Partner, PartnerTransaction, CompanyInfo } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface PartnerStatementModalProps {
   onClose: () => void;
@@ -144,10 +145,10 @@ const PartnerStatementModal: React.FC<PartnerStatementModalProps> = ({ onClose, 
           </html>
         `;
 
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: `كشف حساب شريك - ${statementData.partner?.name || ''}`,
+      fileName: `كشف_حساب_شريك_${statementData.partner?.name || 'شريك'}_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

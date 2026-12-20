@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { SalesInvoice, Product, Customer, CompanyInfo } from '../types.ts';
 import { exportToExcel } from '../utils/exportToExcel.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface DetailedSalesByItemReportProps {
     onClose: () => void;
@@ -158,10 +159,10 @@ const DetailedSalesByItemReport: React.FC<DetailedSalesByItemReportProps> = ({ o
         </body>
       </html>
     `;
-        const printWindow = window.open('', '_blank');
-        printWindow?.document.write(printContent);
-        printWindow?.document.close();
-        printWindow?.print();
+        openReportExportWindow(printContent, {
+            title: 'تقرير المبيعات التفصيلي (بالأصناف)',
+            fileName: `تقرير_المبيعات_التفصيلي_${new Date().toISOString().split('T')[0]}`
+        });
     };
 
     return (

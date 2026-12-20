@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { JournalEntry, Account, CompanyInfo, JournalEntryLine } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface IntercompanyStatementModalProps {
   onClose: () => void;
@@ -304,15 +305,10 @@ const IntercompanyStatementModal: React.FC<IntercompanyStatementModalProps> = ({
       </html>
     `;
 
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.open();
-      printWindow.document.write(printContent);
-      printWindow.document.close();
-      setTimeout(() => {
-        printWindow.print();
-      }, 350);
-    }
+    openReportExportWindow(printContent, {
+      title: 'كشف حساب الشركات الشقيقة',
+      fileName: `كشف_الشركات_الشقيقة_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

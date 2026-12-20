@@ -10,6 +10,7 @@ import AgingReportModal from './AgingReportModal.tsx';
 import BalancesReportModal from './BalancesReportModal.tsx';
 import TrialBalanceModal from './TrialBalanceModal.tsx'; // Ensure this is imported or handled
 import IntercompanyStatementModal from './IntercompanyStatementModal.tsx';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 import type { SalesInvoice, PurchaseInvoice, Customer, Supplier, CustomerPayment, SupplierPayment, Product, JournalEntry, LogEntry, User } from '../types.ts';
 
@@ -128,13 +129,10 @@ const Reports: React.FC<ReportsProps> = (props) => {
       </html>
     `;
 
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(printContent);
-      printWindow.document.close();
-      printWindow.focus();
-      setTimeout(() => { printWindow.print(); printWindow.close(); }, 250);
-    }
+    openReportExportWindow(printContent, {
+      title: 'سجل القيود اليومية',
+      fileName: `سجل_القيود_اليومية_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   const handlePrintLogs = () => {
@@ -185,13 +183,10 @@ const Reports: React.FC<ReportsProps> = (props) => {
       </html>
     `;
 
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(printContent);
-      printWindow.document.close();
-      printWindow.focus();
-      setTimeout(() => { printWindow.print(); printWindow.close(); }, 250);
-    }
+    openReportExportWindow(printContent, {
+      title: 'سجل عمليات النظام (Audit Log)',
+      fileName: `سجل_عمليات_النظام_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

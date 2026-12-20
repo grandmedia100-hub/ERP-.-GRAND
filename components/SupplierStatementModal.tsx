@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Supplier, PurchaseInvoice, SupplierPayment, CompanyInfo } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import InvoicePreviewModal from './InvoicePreviewModal.tsx';
 
 interface SupplierStatementModalProps {
@@ -254,10 +255,10 @@ const SupplierStatementModal: React.FC<SupplierStatementModalProps> = ({ onClose
           </html>
         `;
 
-        const printWindow = window.open('', '_blank');
-        printWindow?.document.write(printContent);
-        printWindow?.document.close();
-        printWindow?.print();
+        openReportExportWindow(printContent, {
+            title: `كشف حساب مورد - ${statementData.supplier?.name || ''}`,
+            fileName: `كشف_حساب_مورد_${statementData.supplier?.name || 'مورد'}_${new Date().toISOString().split('T')[0]}`
+        });
     };
 
     return (

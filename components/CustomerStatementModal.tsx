@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Customer, SalesInvoice, CustomerPayment, CompanyInfo } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import InvoicePreviewModal from './InvoicePreviewModal.tsx';
 import { generateCustomerStatementWhatsAppText, openWhatsAppWithMessage } from '../utils/whatsappHelper.ts';
 
@@ -235,17 +236,10 @@ const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ onClose
 
         const doPrint = (logoBase64: string) => {
             const printContent = buildPrintContent(companyInfo, logoBase64);
-            const printWindow = window.open('', '_blank');
-            if (printWindow) {
-                printWindow.document.write(printContent);
-                printWindow.document.close();
-                printWindow.onload = () => {
-                    setTimeout(() => {
-                        printWindow.focus();
-                        printWindow.print();
-                    }, 300);
-                };
-            }
+            openReportExportWindow(printContent, {
+                title: `كشف حساب عميل - ${statementData.customer?.name || ''}`,
+                fileName: `كشف_حساب_${statementData.customer?.name || 'عميل'}_${new Date().toISOString().split('T')[0]}`
+            });
         };
 
         // If logo is already base64, use it directly

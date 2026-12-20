@@ -1,5 +1,6 @@
 import React, { useMemo, useEffect } from 'react';
 import type { Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, CompanyInfo, Expense, Partner, PartnerTransaction } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface BalanceSheetModalProps {
   onClose: () => void;
@@ -183,10 +184,10 @@ const BalanceSheetModal: React.FC<BalanceSheetModalProps> = ({
         </body>
       </html>
     `;
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: 'الميزانية العمومية',
+      fileName: `الميزانية_العمومية_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (

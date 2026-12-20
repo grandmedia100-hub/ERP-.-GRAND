@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import type { SalesInvoice, Product, CompanyInfo } from '../types.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface SalesAnalysisModalProps {
   onClose: () => void;
@@ -137,10 +138,10 @@ const SalesAnalysisModal: React.FC<SalesAnalysisModalProps> = ({ onClose, salesI
         </body>
       </html>
     `;
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: 'تقرير تحليل المبيعات',
+      fileName: `تحليل_المبيعات_${new Date().toISOString().split('T')[0]}`
+    });
   };
 
   return (
