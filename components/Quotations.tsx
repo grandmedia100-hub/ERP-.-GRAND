@@ -5,6 +5,7 @@ import AddSalesInvoiceModal from './AddSalesInvoiceModal.tsx';
 import QuoteCalculatorModal from './QuoteCalculatorModal.tsx';
 import { getPrintSettings } from '../utils/printEngine.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
+import { showNotification } from '../services/notificationService.ts';
 
 interface QuotationsProps {
     quotations: Quotation[];
@@ -173,7 +174,12 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
         const printSettings = getPrintSettings();
 
         const printWindow = window.open('', '_blank');
-        if (!printWindow) return;
+        if (!printWindow) {
+            showNotification('يرجى السماح بالنوافذ المنبثقة (Pop-ups) لطباعة أو حفظ عرض السعر كصورة', 'warning');
+            return;
+        }
+
+        const safeFileBase = `عرض_سعر_${quote.id || 'quote'}_${(quote.customerName || 'عميل').replace(/[\\/:*?"<>|\r\n]+/g, '_')}`;
 
         printWindow.document.write(`
         <!DOCTYPE html>
@@ -183,9 +189,8 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
             <meta charset="UTF-8">
             <link rel="preconnect" href="https://fonts.googleapis.com">
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-            <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+            <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
             <style>
-               @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
                
                :root {
                    --primary-color: ${printSettings.primaryColor || '#1e40af'};
@@ -670,11 +675,11 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                          <span>🖨️</span>
                          <span>طباعة / حفظ PDF</span>
                      </button>
-                     <button type="button" onclick="downloadImage('png')" class="bar-btn bar-btn-image" title="حفظ المستند كصورة PNG عالية الوضوح مناسبة للواتساب والطباعة">
+                     <button type="button" onclick="downloadImage('png', this)" class="bar-btn bar-btn-image" title="حفظ المستند كصورة PNG عالية الوضوح مناسبة للواتساب والطباعة">
                          <span>🖼️</span>
                          <span>حفظ كصورة عالية الدقة (PNG)</span>
                      </button>
-                     <button type="button" onclick="downloadImage('jpeg')" class="bar-btn bar-btn-jpeg" title="حفظ المستند كصورة JPEG">
+                     <button type="button" onclick="downloadImage('jpeg', this)" class="bar-btn bar-btn-jpeg" title="حفظ المستند كصورة JPEG">
                          <span>📷</span>
                          <span>حفظ صورة (JPEG)</span>
                      </button>
@@ -968,7 +973,32 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
               </div>
               <script src="${window.location.origin}/html-to-image.js"></script>
               <script>
-                  function downloadImage(format) {
+                  function dataUrlToBlob(dataUrl) {
+                      var parts = dataUrl.split(',');
+                      var mimeMatch = parts[0].match(/:(.*?);/);
+                      var mime = mimeMatch ? mimeMatch[1] : 'image/png';
+                      var binary = atob(parts[1] || '');
+                      var len = binary.length;
+                      var bytes = new Uint8Array(len);
+                      for (var i = 0; i < len; i++) {
+                          bytes[i] = binary.charCodeAt(i);
+                      }
+                      return new Blob([bytes], { type: mime });
+                  }
+
+                  function triggerBlobDownload(dataUrl, filename) {
+                      var blob = dataUrlToBlob(dataUrl);
+                      var url = URL.createObjectURL(blob);
+                      var a = document.createElement('a');
+                      a.download = filename;
+                      a.href = url;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+                  }
+
+                  function downloadImage(format, btnEl) {
                       format = format || 'png';
                       var page = document.querySelector('.page');
                       if (!page) {
@@ -976,56 +1006,78 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                           return;
                       }
 
-                      var btn = (typeof event !== 'undefined' && event) ? event.currentTarget : null;
+                      var btn = btnEl || document.querySelector(format === 'jpeg' ? '.bar-btn-jpeg' : '.bar-btn-image');
                       var originalHtml = btn ? btn.innerHTML : '';
                       if (btn) {
                           btn.disabled = true;
                           btn.innerHTML = '<span>⏳</span><span>جاري تجهيز الصورة عالية الدقة...</span>';
                       }
 
-                      var scale = ${printSettings.imageQuality === 'ultra' ? 4 : printSettings.imageQuality === 'standard' ? 2 : 3};
+                      var baseScale = ${printSettings.imageQuality === 'ultra' ? 4 : printSettings.imageQuality === 'standard' ? 2 : 3};
+                      var targetFileName = ${JSON.stringify(safeFileBase)} + '.' + format;
 
                       window.scrollTo(0, 0);
 
+                      var retries = 0;
                       var executeCapture = function() {
                           if (typeof htmlToImage === 'undefined') {
-                              setTimeout(executeCapture, 100);
+                              if (retries < 50) {
+                                  retries++;
+                                  setTimeout(executeCapture, 100);
+                                  return;
+                              }
+                              alert('تعذر تحميل مكتبة تصدير الصور (html-to-image). يرجى إعادة المحاولة.');
+                              if (btn) {
+                                  btn.innerHTML = originalHtml;
+                                  btn.disabled = false;
+                              }
                               return;
                           }
 
-                          // Ensure web fonts are completely loaded before capturing to prevent disconnected or overlapping Arabic letters
                           var fontsReadyPromise = (document.fonts && document.fonts.ready)
                               ? document.fonts.ready
                               : Promise.resolve();
 
                           fontsReadyPromise.then(function() {
-                              // Small timeout to allow the browser layout engine to finalize Arabic cursive ligatures
                               setTimeout(function() {
-                                  var options = {
-                                      pixelRatio: scale,
-                                      backgroundColor: '#ffffff',
-                                      width: page.offsetWidth,
-                                      height: page.offsetHeight,
-                                      style: {
-                                          margin: '0',
-                                          boxShadow: 'none',
-                                          transform: 'none'
-                                      }
+                                  var scalesToTry = [baseScale];
+                                  if (baseScale > 2) scalesToTry.push(2);
+                                  scalesToTry.push(1.5);
+
+                                  var tryCapture = function(idx) {
+                                      var currentScale = scalesToTry[idx];
+                                      var options = {
+                                          pixelRatio: currentScale,
+                                          backgroundColor: '#ffffff',
+                                          width: page.offsetWidth,
+                                          height: Math.max(page.offsetHeight, page.scrollHeight),
+                                          style: {
+                                              margin: '0',
+                                              boxShadow: 'none',
+                                              transform: 'none'
+                                          }
+                                      };
+
+                                      var capturePromise = (format === 'jpeg')
+                                          ? htmlToImage.toJpeg(page, Object.assign({}, options, { quality: 0.98 }))
+                                          : htmlToImage.toPng(page, options);
+
+                                      return capturePromise.then(function(dataUrl) {
+                                          if (!dataUrl || dataUrl === 'data:,' || dataUrl.length < 100) {
+                                              throw new Error('صورة فارغة');
+                                          }
+                                          return dataUrl;
+                                      }).catch(function(err) {
+                                          if (idx + 1 < scalesToTry.length) {
+                                              console.warn('Retrying image capture at lower scale:', scalesToTry[idx + 1], err);
+                                              return tryCapture(idx + 1);
+                                          }
+                                          throw err;
+                                      });
                                   };
 
-                                  var capturePromise = (format === 'jpeg')
-                                      ? htmlToImage.toJpeg(page, Object.assign({}, options, { quality: 0.98 }))
-                                      : htmlToImage.toPng(page, options);
-
-                                  capturePromise.then(function(dataUrl) {
-                                      var a = document.createElement('a');
-                                      var safeQuoteId = '${quote.id || 'quote'}';
-                                      var safeCust = '${(quote.customerName || 'عميل').replace(/[\/\\?%*:|"<>]/g, '_')}';
-                                      a.download = 'عرض_سعر_' + safeQuoteId + '_' + safeCust + '.' + format;
-                                      a.href = dataUrl;
-                                      document.body.appendChild(a);
-                                      a.click();
-                                      document.body.removeChild(a);
+                                  tryCapture(0).then(function(dataUrl) {
+                                      triggerBlobDownload(dataUrl, targetFileName);
 
                                       if (btn) {
                                           btn.innerHTML = '<span>✓</span><span>تم الحفظ بنجاح!</span>';
@@ -1036,13 +1088,13 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                       }
                                   }).catch(function(err) {
                                       console.error('Error saving image:', err);
-                                      alert('حدث خطأ أثناء حفظ الصورة: ' + err.message);
+                                      alert('حدث خطأ أثناء حفظ الصورة: ' + (err && err.message ? err.message : err));
                                       if (btn) {
                                           btn.innerHTML = originalHtml;
                                           btn.disabled = false;
                                       }
                                   });
-                              }, 150);
+                              }, 180);
                           });
                       };
 
@@ -1060,7 +1112,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       fontsReady.then(function() {
                           if (autoAction === 'image' || (autoAction === '' && savePref === 'image')) {
                               setTimeout(function() {
-                                  downloadImage('png');
+                                  downloadImage('png', document.querySelector('.bar-btn-image'));
                               }, 400);
                           } else if (autoAction === 'pdf' || (autoAction === '' && savePref === 'pdf')) {
                               setTimeout(function() {
