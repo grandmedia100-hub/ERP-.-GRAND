@@ -347,19 +347,27 @@ function openInPageReportOverlay(enhancedHtml: string) {
 }
 
 /**
+ * Opens any standalone HTML document in a popup window, falling back to the
+ * full-screen in-page iframe overlay if the browser blocks pop-ups.
+ */
+export function openHtmlWithPopupFallback(fullHtml: string): Window | null {
+  const win = window.open('', '_blank');
+  if (!win) {
+    openInPageReportOverlay(fullHtml);
+    return null;
+  }
+  win.document.open();
+  win.document.write(fullHtml);
+  win.document.close();
+  return win;
+}
+
+/**
  * Opens the report with the unified Print / PDF / PNG / JPEG export toolbar.
  * Uses a popup window if allowed, and automatically falls back to a full-screen
  * in-page preview overlay if the browser blocks pop-ups (never fails silently).
  */
 export function openReportExportWindow(rawHtml: string, options: ReportExportOptions = {}): Window | null {
   const enhancedHtml = enhanceReportHtml(rawHtml, options);
-  const win = window.open('', '_blank');
-  if (!win) {
-    openInPageReportOverlay(enhancedHtml);
-    return null;
-  }
-  win.document.open();
-  win.document.write(enhancedHtml);
-  win.document.close();
-  return win;
+  return openHtmlWithPopupFallback(enhancedHtml);
 }

@@ -5,7 +5,7 @@ import AddSalesInvoiceModal from './AddSalesInvoiceModal.tsx';
 import QuoteCalculatorModal from './QuoteCalculatorModal.tsx';
 import { getPrintSettings } from '../utils/printEngine.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
-import { showNotification } from '../services/notificationService.ts';
+import { openHtmlWithPopupFallback } from '../utils/reportExportWindow.ts';
 
 interface QuotationsProps {
     quotations: Quotation[];
@@ -173,15 +173,9 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
         const companyInfo: CompanyInfo = companyInfoString ? JSON.parse(companyInfoString) : { name: 'Company', logo: '', address: '', phone: '' };
         const printSettings = getPrintSettings();
 
-        const printWindow = window.open('', '_blank');
-        if (!printWindow) {
-            showNotification('يرجى السماح بالنوافذ المنبثقة (Pop-ups) لطباعة أو حفظ عرض السعر كصورة', 'warning');
-            return;
-        }
-
         const safeFileBase = `عرض_سعر_${quote.id || 'quote'}_${(quote.customerName || 'عميل').replace(/[\\/:*?"<>|\r\n]+/g, '_')}`;
 
-        printWindow.document.write(`
+        const quotationHtml = `
         <!DOCTYPE html>
         <html dir="rtl" lang="ar">
           <head>
@@ -683,7 +677,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                          <span>📷</span>
                          <span>حفظ صورة (JPEG)</span>
                      </button>
-                     <button type="button" onclick="window.close()" class="bar-btn bar-btn-close">
+                     <button type="button" onclick="closeQuotationPreview()" class="bar-btn bar-btn-close">
                          <span>✕ إغلاق</span>
                      </button>
                  </div>
@@ -973,6 +967,14 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
               </div>
               <script src="${window.location.origin}/html-to-image.js"></script>
               <script>
+                  function closeQuotationPreview() {
+                      if (window.self !== window.top && window.parent) {
+                          window.parent.postMessage({ type: 'erp:close-report-preview' }, '*');
+                      } else {
+                          window.close();
+                      }
+                  }
+
                   function dataUrlToBlob(dataUrl) {
                       var parts = dataUrl.split(',');
                       var mimeMatch = parts[0].match(/:(.*?);/);
@@ -1125,8 +1127,8 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
               </script>
           </body>
         </html>
-      `);
-        printWindow.document.close();
+      `;
+        openHtmlWithPopupFallback(quotationHtml);
     };
 
     return (
