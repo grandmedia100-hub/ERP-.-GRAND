@@ -1000,6 +1000,25 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
                   }
 
+                  function waitFontsWithTimeout(ms) {
+                      if (!document.fonts || !document.fonts.ready) return Promise.resolve();
+                      return Promise.race([
+                          document.fonts.ready.catch(function() {}),
+                          new Promise(function(resolve) { setTimeout(resolve, ms || 1200); })
+                      ]);
+                  }
+
+                  function triggerBlobObjectDownload(blob, filename) {
+                      var url = URL.createObjectURL(blob);
+                      var a = document.createElement('a');
+                      a.download = filename;
+                      a.href = url;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+                  }
+
                   function downloadImage(format, btnEl) {
                       format = format || 'png';
                       var page = document.querySelector('.page');
@@ -1012,10 +1031,10 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       var originalHtml = btn ? btn.innerHTML : '';
                       if (btn) {
                           btn.disabled = true;
-                          btn.innerHTML = '<span>⏳</span><span>جاري تجهيز الصورة عالية الدقة...</span>';
+                          btn.innerHTML = '<span>⏳</span><span>جاري تجهيز الصورة...</span>';
                       }
 
-                      var baseScale = ${printSettings.imageQuality === 'ultra' ? 4 : printSettings.imageQuality === 'standard' ? 2 : 3};
+                      var baseScale = ${printSettings.imageQuality === 'ultra' ? 3 : printSettings.imageQuality === 'standard' ? 2 : 2.5};
                       var targetFileName = ${JSON.stringify(safeFileBase)} + '.' + format;
 
                       window.scrollTo(0, 0);
@@ -1023,9 +1042,9 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       var retries = 0;
                       var executeCapture = function() {
                           if (typeof htmlToImage === 'undefined') {
-                              if (retries < 50) {
+                              if (retries < 40) {
                                   retries++;
-                                  setTimeout(executeCapture, 100);
+                                  setTimeout(executeCapture, 80);
                                   return;
                               }
                               alert('تعذر تحميل مكتبة تصدير الصور (html-to-image). يرجى إعادة المحاولة.');
@@ -1036,11 +1055,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                               return;
                           }
 
-                          var fontsReadyPromise = (document.fonts && document.fonts.ready)
-                              ? document.fonts.ready
-                              : Promise.resolve();
-
-                          fontsReadyPromise.then(function() {
+                          waitFontsWithTimeout(1200).then(function() {
                               setTimeout(function() {
                                   var scalesToTry = [baseScale];
                                   if (baseScale > 2) scalesToTry.push(2);
@@ -1060,16 +1075,25 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                           }
                                       };
 
-                                      var capturePromise = (format === 'jpeg')
-                                          ? htmlToImage.toJpeg(page, Object.assign({}, options, { quality: 0.98 }))
-                                          : htmlToImage.toPng(page, options);
+                                      var capturePromise;
+                                      if (format === 'png' && typeof htmlToImage.toBlob === 'function') {
+                                          capturePromise = htmlToImage.toBlob(page, options).then(function(blob) {
+                                              if (!blob || blob.size < 100) throw new Error('صورة فارغة');
+                                              return { blob: blob };
+                                          });
+                                      } else {
+                                          capturePromise = ((format === 'jpeg')
+                                              ? htmlToImage.toJpeg(page, Object.assign({}, options, { quality: 0.94 }))
+                                              : htmlToImage.toPng(page, options)
+                                          ).then(function(dataUrl) {
+                                              if (!dataUrl || dataUrl === 'data:,' || dataUrl.length < 100) {
+                                                  throw new Error('صورة فارغة');
+                                              }
+                                              return { blob: dataUrlToBlob(dataUrl) };
+                                          });
+                                      }
 
-                                      return capturePromise.then(function(dataUrl) {
-                                          if (!dataUrl || dataUrl === 'data:,' || dataUrl.length < 100) {
-                                              throw new Error('صورة فارغة');
-                                          }
-                                          return dataUrl;
-                                      }).catch(function(err) {
+                                      return capturePromise.catch(function(err) {
                                           if (idx + 1 < scalesToTry.length) {
                                               console.warn('Retrying image capture at lower scale:', scalesToTry[idx + 1], err);
                                               return tryCapture(idx + 1);
@@ -1078,15 +1102,15 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                       });
                                   };
 
-                                  tryCapture(0).then(function(dataUrl) {
-                                      triggerBlobDownload(dataUrl, targetFileName);
+                                  tryCapture(0).then(function(res) {
+                                      triggerBlobObjectDownload(res.blob, targetFileName);
 
                                       if (btn) {
                                           btn.innerHTML = '<span>✓</span><span>تم الحفظ بنجاح!</span>';
                                           setTimeout(function() {
                                               btn.innerHTML = originalHtml;
                                               btn.disabled = false;
-                                          }, 2000);
+                                          }, 1800);
                                       }
                                   }).catch(function(err) {
                                       console.error('Error saving image:', err);
@@ -1096,7 +1120,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                           btn.disabled = false;
                                       }
                                   });
-                              }, 180);
+                              }, 60);
                           });
                       };
 
@@ -1107,20 +1131,16 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       var autoAction = '${autoFormat || ''}';
                       var savePref = '${printSettings.saveFormat || 'both'}';
 
-                      var fontsReady = (document.fonts && document.fonts.ready)
-                          ? document.fonts.ready
-                          : Promise.resolve();
-
-                      fontsReady.then(function() {
+                      waitFontsWithTimeout(1200).then(function() {
                           if (autoAction === 'image' || (autoAction === '' && savePref === 'image')) {
                               setTimeout(function() {
                                   downloadImage('png', document.querySelector('.bar-btn-image'));
-                              }, 400);
+                              }, 100);
                           } else if (autoAction === 'pdf' || (autoAction === '' && savePref === 'pdf')) {
                               setTimeout(function() {
                                   window.focus();
                                   window.print();
-                              }, 400);
+                              }, 100);
                           }
                       });
                   };
