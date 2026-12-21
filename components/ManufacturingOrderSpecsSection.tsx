@@ -1,0 +1,339 @@
+import React from 'react';
+import type { ProductionOrderSpecs } from '../types.ts';
+import {
+  DEFAULT_FLUTE_FACTORS,
+  createDefaultOrderSpecs,
+  recalculateOrderSpecs,
+} from '../utils/supervisorJobSheet.ts';
+
+interface ManufacturingOrderSpecsSectionProps {
+  specs: ProductionOrderSpecs | undefined;
+  plannedQuantity: number;
+  defaultCartonName?: string;
+  onChange: (nextSpecs: ProductionOrderSpecs) => void;
+}
+
+const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionProps> = ({
+  specs,
+  plannedQuantity,
+  defaultCartonName = '',
+  onChange,
+}) => {
+  const s: ProductionOrderSpecs = {
+    ...createDefaultOrderSpecs(defaultCartonName),
+    ...(specs || {}),
+  };
+
+  const updateAndRecalc = (patch: Partial<ProductionOrderSpecs>, autoCalc = true) => {
+    const merged: ProductionOrderSpecs = { ...s, ...patch };
+    onChange(autoCalc ? recalculateOrderSpecs(merged, plannedQuantity) : merged);
+  };
+
+  const handleCalcBlankFromRSC = () => {
+    const l = Number(s.lengthCm) || 0;
+    const w = Number(s.widthCm) || 0;
+    const h = Number(s.heightCm) || 0;
+    if (l <= 0 || w <= 0 || h <= 0) {
+      alert('يرجى إدخال الطول والعرض والارتفاع أولاً لحساب مساحة العمل.');
+      return;
+    }
+    const blankLengthCm = Math.round((2 * (l + w) + 5) * 10) / 10;
+    const blankWidthCm = Math.round((w + h) * 10) / 10;
+    updateAndRecalc({
+      blankLengthCm,
+      blankWidthCm,
+      corrugatorSheetLengthCm: s.corrugatorSheetLengthCm || blankLengthCm,
+      corrugatorSheetWidthCm: s.corrugatorSheetWidthCm || blankWidthCm,
+    });
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      {/* Top Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+        <div>
+          <div className="font-bold text-emerald-950 text-sm flex items-center gap-1.5">
+            <span>📐</span>
+            <span>مواصفات الأوردر وكارت تشغيل مشرف الإنتاج</span>
+          </div>
+          <div className="text-[11px] text-emerald-800 mt-0.5">
+            تُحسب الكميات والأوزان (كيلو تيست / فلوت / نشا / غراء / دبابيس / ربطات) تلقائياً للكمية المطلوبة ({(Number(plannedQuantity) || 0).toLocaleString('en-US')} كرتونة) بدون إظهار أي أسعار للمشرف.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onChange(recalculateOrderSpecs(s, plannedQuantity))}
+          className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 shadow-xs"
+        >
+          <span>🔄</span>
+          <span>إعادة حساب تلقائي</span>
+        </button>
+      </div>
+
+      {/* 1. Carton Identity & Dimensions */}
+      <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-3">
+        <div className="font-bold text-gray-800 border-b border-gray-200 pb-1.5 flex items-center justify-between">
+          <span>1️⃣ بيانات الكرتونة والمقاسات</span>
+          <button
+            type="button"
+            onClick={handleCalcBlankFromRSC}
+            className="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg font-bold"
+          >
+            🧮 حساب مساحة العمل تلقائياً (RSC)
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div className="sm:col-span-2">
+            <label className="block font-bold text-gray-700 mb-1">اسم الكرتونة</label>
+            <input
+              type="text"
+              value={s.cartonName || ''}
+              onChange={(e) => updateAndRecalc({ cartonName: e.target.value }, false)}
+              placeholder={defaultCartonName || 'مثال: كرتونة مقرمشات 5 كيلو'}
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">نوع الكرتونة</label>
+            <input
+              type="text"
+              value={s.boxType || ''}
+              onChange={(e) => updateAndRecalc({ boxType: e.target.value }, false)}
+              placeholder="RSC / بيتزا / قفل أوتوماتيك"
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">الطبقات والفلوت</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <select
+                value={s.layersCount || 3}
+                onChange={(e) => updateAndRecalc({ layersCount: Number(e.target.value) as 3 | 5 })}
+                className="p-2 border border-gray-300 rounded-lg bg-white font-bold"
+              >
+                <option value={3}>3 طبقات</option>
+                <option value={5}>5 طبقات</option>
+              </select>
+              <select
+                value={s.fluteType || 'B'}
+                onChange={(e) => {
+                  const ft = e.target.value as any;
+                  updateAndRecalc({
+                    fluteType: ft,
+                    fluteTakeUpFactor: DEFAULT_FLUTE_FACTORS[ft] || 1.35,
+                  });
+                }}
+                className="p-2 border border-gray-300 rounded-lg bg-white font-bold"
+              >
+                <option value="B">B-Flute</option>
+                <option value="C">C-Flute</option>
+                <option value="E">E-Flute</option>
+                <option value="BC">BC-Flute</option>
+                <option value="F">F-Flute</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">طول الكرتونة (سم)</label>
+            <input type="number" step="any" value={s.lengthCm || ''} onChange={(e) => updateAndRecalc({ lengthCm: parseFloat(e.target.value) || 0 }, false)} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">عرض الكرتونة (سم)</label>
+            <input type="number" step="any" value={s.widthCm || ''} onChange={(e) => updateAndRecalc({ widthCm: parseFloat(e.target.value) || 0 }, false)} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">ارتفاع الكرتونة (سم)</label>
+            <input type="number" step="any" value={s.heightCm || ''} onChange={(e) => updateAndRecalc({ heightCm: parseFloat(e.target.value) || 0 }, false)} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-blue-800 mb-1">طول مساحة العمل (سم)</label>
+            <input type="number" step="any" value={s.blankLengthCm || ''} onChange={(e) => updateAndRecalc({ blankLengthCm: parseFloat(e.target.value) || 0 })} className="w-full p-2 border border-blue-300 rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-blue-800 mb-1">عرض مساحة العمل (سم)</label>
+            <input type="number" step="any" value={s.blankWidthCm || ''} onChange={(e) => updateAndRecalc({ blankWidthCm: parseFloat(e.target.value) || 0 })} className="w-full p-2 border border-blue-300 rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">نسبة الهالك (%)</label>
+            <input type="number" step="any" min="0" value={s.wastePercent ?? 3} onChange={(e) => updateAndRecalc({ wastePercent: parseFloat(e.target.value) || 0 })} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+        </div>
+
+        {/* Corrugator Sheet */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-gray-200">
+          <div>
+            <label className="block font-bold text-emerald-800 mb-1">طول شيت الكوروجيتور (سم)</label>
+            <input type="number" step="any" value={s.corrugatorSheetLengthCm || ''} onChange={(e) => updateAndRecalc({ corrugatorSheetLengthCm: parseFloat(e.target.value) || 0 })} className="w-full p-2 border border-emerald-300 rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-emerald-800 mb-1">عرض شيت الكوروجيتور (سم)</label>
+            <input type="number" step="any" value={s.corrugatorSheetWidthCm || ''} onChange={(e) => updateAndRecalc({ corrugatorSheetWidthCm: parseFloat(e.target.value) || 0 })} className="w-full p-2 border border-emerald-300 rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">عدد الكراتين في الشيت (Ups)</label>
+            <input type="number" min="1" value={s.upsPerSheet || 1} onChange={(e) => updateAndRecalc({ upsPerSheet: Math.max(1, parseInt(e.target.value, 10) || 1) })} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-emerald-900 mb-1">إجمالي الشيتات المطلوبة</label>
+            <input type="number" value={s.sheetsRequired || 0} onChange={(e) => updateAndRecalc({ sheetsRequired: parseInt(e.target.value, 10) || 0 }, false)} className="w-full p-2 border-2 border-emerald-400 rounded-lg bg-emerald-50 text-center font-black text-emerald-900" />
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Corrugator Raw Materials (Test, Flute, Inner Liner, Starch) */}
+      <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3.5 space-y-3">
+        <div className="font-bold text-amber-950 border-b border-amber-200 pb-1.5">
+          2️⃣ خامات خط الكوروجيتور (أوزان بالكيلوجرام للأوردر بالكامل)
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Outer Test */}
+          <div className="bg-white p-2.5 rounded-lg border border-amber-200 space-y-2">
+            <div className="font-bold text-gray-800">الطبقة الخارجية (تيست)</div>
+            <input type="text" value={s.outerTestMaterial || ''} onChange={(e) => updateAndRecalc({ outerTestMaterial: e.target.value }, false)} placeholder="اسم الخامة" className="w-full p-1.5 border rounded text-[11px]" />
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="text-[10px] text-gray-500 block">جراماج (جم/م²)</label>
+                <input type="number" value={s.outerTestGsm || 0} onChange={(e) => updateAndRecalc({ outerTestGsm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded text-center font-bold" />
+              </div>
+              <div>
+                <label className="text-[10px] text-emerald-700 font-bold block">المطلوب (كجم)</label>
+                <input type="number" step="any" value={s.outerTestKg || 0} onChange={(e) => updateAndRecalc({ outerTestKg: parseFloat(e.target.value) || 0 }, false)} className="w-full p-1.5 border-2 border-emerald-300 bg-emerald-50 rounded text-center font-black text-emerald-900" />
+              </div>
+            </div>
+          </div>
+
+          {/* Flute */}
+          <div className="bg-white p-2.5 rounded-lg border border-amber-200 space-y-2">
+            <div className="font-bold text-gray-800">الطبقة المضلعة (فلوت)</div>
+            <input type="text" value={s.fluteMaterial || ''} onChange={(e) => updateAndRecalc({ fluteMaterial: e.target.value }, false)} placeholder="اسم الخامة" className="w-full p-1.5 border rounded text-[11px]" />
+            <div className="grid grid-cols-3 gap-1">
+              <div>
+                <label className="text-[10px] text-gray-500 block">جراماج</label>
+                <input type="number" value={s.fluteGsm || 0} onChange={(e) => updateAndRecalc({ fluteGsm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded text-center font-bold" />
+              </div>
+              <div>
+                <label className="text-[10px] text-gray-500 block">معامل تموج</label>
+                <input type="number" step="0.01" value={s.fluteTakeUpFactor || 1.35} onChange={(e) => updateAndRecalc({ fluteTakeUpFactor: parseFloat(e.target.value) || 1.35 })} className="w-full p-1.5 border rounded text-center font-bold" />
+              </div>
+              <div>
+                <label className="text-[10px] text-emerald-700 font-bold block">المطلوب (كجم)</label>
+                <input type="number" step="any" value={s.fluteKg || 0} onChange={(e) => updateAndRecalc({ fluteKg: parseFloat(e.target.value) || 0 }, false)} className="w-full p-1.5 border-2 border-emerald-300 bg-emerald-50 rounded text-center font-black text-emerald-900" />
+              </div>
+            </div>
+          </div>
+
+          {/* Inner Liner */}
+          <div className="bg-white p-2.5 rounded-lg border border-amber-200 space-y-2">
+            <div className="font-bold text-gray-800">البطانة الداخلية</div>
+            <input type="text" value={s.innerLinerMaterial || ''} onChange={(e) => updateAndRecalc({ innerLinerMaterial: e.target.value }, false)} placeholder="اسم الخامة" className="w-full p-1.5 border rounded text-[11px]" />
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="text-[10px] text-gray-500 block">جراماج (جم/م²)</label>
+                <input type="number" value={s.innerLinerGsm || 0} onChange={(e) => updateAndRecalc({ innerLinerGsm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded text-center font-bold" />
+              </div>
+              <div>
+                <label className="text-[10px] text-emerald-700 font-bold block">المطلوب (كجم)</label>
+                <input type="number" step="any" value={s.innerLinerKg || 0} onChange={(e) => updateAndRecalc({ innerLinerKg: parseFloat(e.target.value) || 0 }, false)} className="w-full p-1.5 border-2 border-emerald-300 bg-emerald-50 rounded text-center font-black text-emerald-900" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Starch & Laminator Glue */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          <div className="bg-white p-2.5 rounded-lg border border-amber-200 flex items-center justify-between gap-2">
+            <div className="font-bold text-gray-800">🥣 خلطة النشا (الكوروجيتور)</div>
+            <div className="flex items-center gap-2">
+              <div>
+                <label className="text-[10px] text-gray-500 block">جم/م²</label>
+                <input type="number" step="any" value={s.starchRateGsm || 0} onChange={(e) => updateAndRecalc({ starchRateGsm: parseFloat(e.target.value) || 0 })} className="w-16 p-1 border rounded text-center font-bold" />
+              </div>
+              <div>
+                <label className="text-[10px] text-blue-700 font-bold block">الكمية (كجم)</label>
+                <input type="number" step="any" value={s.starchKg || 0} onChange={(e) => updateAndRecalc({ starchKg: parseFloat(e.target.value) || 0 }, false)} className="w-24 p-1 border-2 border-blue-300 bg-blue-50 rounded text-center font-black text-blue-900" />
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white p-2.5 rounded-lg border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 font-bold text-gray-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!!s.hasLaminator}
+                onChange={(e) => updateAndRecalc({ hasLaminator: e.target.checked })}
+                className="w-4 h-4 text-blue-600 rounded"
+              />
+              <span>🧴 مرحلة الدمج / اللامينيتور</span>
+            </label>
+            {s.hasLaminator && (
+              <div className="flex items-center gap-2">
+                <div>
+                  <label className="text-[10px] text-gray-500 block">جم/م²</label>
+                  <input type="number" step="any" value={s.laminatorGlueRateGsm || 0} onChange={(e) => updateAndRecalc({ laminatorGlueRateGsm: parseFloat(e.target.value) || 0 })} className="w-16 p-1 border rounded text-center font-bold" />
+                </div>
+                <div>
+                  <label className="text-[10px] text-indigo-700 font-bold block">غراء (كجم)</label>
+                  <input type="number" step="any" value={s.laminatorGlueKg || 0} onChange={(e) => updateAndRecalc({ laminatorGlueKg: parseFloat(e.target.value) || 0 }, false)} className="w-24 p-1 border-2 border-indigo-300 bg-indigo-50 rounded text-center font-black text-indigo-900" />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Finishing & Bundling */}
+      <div className="bg-purple-50/50 border border-purple-200 rounded-xl p-3.5 space-y-3">
+        <div className="font-bold text-purple-950 border-b border-purple-200 pb-1.5">
+          3️⃣ مرحلة التقفيل والتحزيم والربطات
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">طريقة التقفيل</label>
+            <select
+              value={s.finishingMethod || 'staple'}
+              onChange={(e) => updateAndRecalc({ finishingMethod: e.target.value as any })}
+              className="w-full p-2 border rounded-lg bg-white font-bold"
+            >
+              <option value="staple">تدبيس (دبوس)</option>
+              <option value="glue">لصق غراء</option>
+              <option value="both">تدبيس + لصق</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">دبوس / كرتونة</label>
+            <input type="number" min="0" value={s.staplesPerCarton ?? 4} onChange={(e) => updateAndRecalc({ staplesPerCarton: parseInt(e.target.value, 10) || 0 })} disabled={s.finishingMethod === 'glue'} className="w-full p-2 border rounded-lg bg-white text-center font-bold disabled:opacity-50" />
+          </div>
+          <div>
+            <label className="block font-bold text-purple-800 mb-1">إجمالي الدبابيس</label>
+            <input type="number" value={s.totalStaples || 0} onChange={(e) => updateAndRecalc({ totalStaples: parseInt(e.target.value, 10) || 0 }, false)} className="w-full p-2 border-2 border-purple-300 bg-purple-50 rounded-lg text-center font-black text-purple-950" />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">عدد الكراتين بالربطة</label>
+            <input type="number" min="1" value={s.cartonsPerBundle ?? 25} onChange={(e) => updateAndRecalc({ cartonsPerBundle: parseInt(e.target.value, 10) || 0 })} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+          </div>
+          <div>
+            <label className="block font-bold text-purple-800 mb-1">إجمالي الربطات</label>
+            <input type="number" value={s.totalBundles || 0} onChange={(e) => updateAndRecalc({ totalBundles: parseInt(e.target.value, 10) || 0 }, false)} className="w-full p-2 border-2 border-purple-300 bg-purple-50 rounded-lg text-center font-black text-purple-950" />
+          </div>
+        </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">تعليمات فنية لمشرف الإنتاج (اتجاه التضليع / التحزيم / الطباعة)</label>
+          <textarea
+            rows={2}
+            value={s.supervisorNotes || ''}
+            onChange={(e) => updateAndRecalc({ supervisorNotes: e.target.value }, false)}
+            placeholder="أي تعليمات خاصة لخط الكوروجيتور أو اللامينيتور أو التقفيل..."
+            className="w-full p-2 border border-gray-300 rounded-lg bg-white"
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ManufacturingOrderSpecsSection;

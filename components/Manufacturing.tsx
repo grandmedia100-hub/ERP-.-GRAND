@@ -5,6 +5,9 @@ import type {
   ModulePostingSettings, JournalEntry, Permission
 } from '../types.ts';
 import { showNotification } from '../services/notificationService.ts';
+import ManufacturingOrderSpecsSection from './ManufacturingOrderSpecsSection.tsx';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
+import { buildSupervisorJobSheetHtml } from '../utils/supervisorJobSheet.ts';
 
 interface ManufacturingProps {
   products: Product[];
@@ -77,7 +80,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [viewingOrder, setViewingOrder] = useState<ProductionOrder | null>(null);
-  const [viewingOrderTab, setViewingOrderTab] = useState<'details' | 'materials' | 'stock' | 'journal'>('details');
+  const [viewingOrderTab, setViewingOrderTab] = useState<'details' | 'supervisor' | 'materials' | 'stock' | 'journal'>('details');
 
   const [showExecuteModal, setShowExecuteModal] = useState(false);
   const [executingOrder, setExecutingOrder] = useState<ProductionOrder | null>(null);
@@ -322,7 +325,18 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     outputProductId: '', outputProductName: '', outputWarehouseId: warehouses[0]?.id || ''
   });
   const [orderForm, setOrderForm] = useState<Partial<ProductionOrder>>(emptyOrder());
-  const [orderSubTab, setOrderSubTab] = useState<'materials' | 'expenses' | 'operations' | 'scraps'>('materials');
+  const [orderSubTab, setOrderSubTab] = useState<'materials' | 'specs' | 'expenses' | 'operations' | 'scraps'>('materials');
+
+  const handleExportSupervisorSheet = (order: ProductionOrder) => {
+    const html = buildSupervisorJobSheetHtml(order);
+    const win = openReportExportWindow(html, {
+      title: `كارت تشغيل المشرف - ${order.code}`,
+      fileName: `كارت_تشغيل_${order.code}`,
+    });
+    if (!win) {
+      showNotification('يرجى السماح بالنوافذ المنبثقة (Pop-ups) لفتح كارت تشغيل المشرف', 'warning');
+    }
+  };
 
   React.useEffect(() => {
     if (initialOrderData) {
@@ -541,7 +555,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputProductId: orderForm.outputProductId || '',
         outputProductName: orderForm.outputProductName || '',
         outputWarehouseId: orderForm.outputWarehouseId || warehouses[0]?.id || '',
-        notes: orderForm.notes
+        notes: orderForm.notes,
+        orderSpecs: orderForm.orderSpecs
       } : o));
       logAction(`تعديل أمر تصنيع: ${orderForm.code}`);
       alert('✅ تم تعديل أمر التصنيع بنجاح');
@@ -578,6 +593,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputProductName: orderForm.outputProductName || '',
         outputWarehouseId: orderForm.outputWarehouseId || warehouses[0]?.id || '',
         notes: orderForm.notes,
+        orderSpecs: orderForm.orderSpecs,
         createdAt: new Date().toISOString()
       };
       setProductionOrders(prev => [order, ...prev]);
@@ -1101,6 +1117,16 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           >
                             <span>🖨️</span>
                             <span>طباعة</span>
+                          </button>
+
+                          {/* Export Supervisor Job Sheet (No Prices) */}
+                          <button
+                            onClick={() => handleExportSupervisorSheet(order)}
+                            className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                            title="كارت تشغيل مشرف الإنتاج (PDF / صورة - بدون أسعار)"
+                          >
+                            <span>📋</span>
+                            <span>كارت المشرف</span>
                           </button>
 
                           {/* If in progress or draft: Execute button */}
@@ -1902,6 +1928,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 <div className="flex border-b border-gray-200 bg-gray-50">
                   {[
                     { id: 'materials', label: `الخامات المستهلكة (${(orderForm.bomItems || []).length})`, icon: '📦' },
+                    { id: 'specs', label: 'مواصفات الأوردر والمشرف', icon: '📐' },
                     { id: 'expenses', label: `المصروفات الإضافية (${(orderForm.expenses || []).length})`, icon: '💰' },
                     { id: 'operations', label: `مراحل ومصنعيات التشغيل (${(orderForm.operations || []).length})`, icon: '⚙️' },
                     { id: 'scraps', label: `الهالك والمخلفات (${(orderForm.scraps || []).length})`, icon: '🗑️' },
@@ -2254,6 +2281,15 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {orderSubTab === 'specs' && (
+                    <ManufacturingOrderSpecsSection
+                      specs={orderForm.orderSpecs}
+                      plannedQuantity={Number(orderForm.plannedQuantity) || 0}
+                      defaultCartonName={orderForm.outputProductName || orderForm.name || ''}
+                      onChange={(nextSpecs) => setOrderForm(p => ({ ...p, orderSpecs: nextSpecs }))}
+                    />
+                  )}
                 </div>
 
                 {/* Total Summary Footer */}
@@ -2376,6 +2412,14 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                   </button>
                 )}
                 <button
+                  onClick={() => handleExportSupervisorSheet(viewingOrder)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                  title="تصدير أو طباعة كارت تشغيل مشرف الإنتاج بدون أسعار (PDF / صورة)"
+                >
+                  <span>📋</span>
+                  <span>كارت المشرف (PDF / صورة)</span>
+                </button>
+                <button
                   onClick={() => setPrintingOrder(viewingOrder)}
                   className="bg-gray-800 hover:bg-gray-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
                 >
@@ -2390,6 +2434,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
             <div className="flex border-b border-gray-200 bg-gray-50 px-5">
               {[
                 { id: 'details', label: 'الملخص والتكاليف', icon: '📊' },
+                { id: 'supervisor', label: 'كارت تشغيل المشرف', icon: '🏭' },
                 { id: 'materials', label: `الخامات المستهلكة (${(viewingOrder.bomItems || []).length})`, icon: '📦' },
                 { id: 'stock', label: 'الحركات المخزنية', icon: '🏬' },
                 { id: 'journal', label: 'القيد المحاسبي', icon: '📝' },
@@ -2617,6 +2662,71 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                       </div>
                     );
                   })()}
+                </div>
+              )}
+
+              {viewingOrderTab === 'supervisor' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+                    <div>
+                      <h4 className="text-sm font-black text-indigo-950">كارت تشغيل مشرف الإنتاج (بدون أسعار أو تكاليف)</h4>
+                      <p className="text-xs text-indigo-700 mt-0.5">يعرض المقاسات، الشيت، الخامات بالكيلو، خلطة النشا، الغراء، الدبابيس، والربط لكل مرحلة.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleExportSupervisorSheet(viewingOrder)}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm"
+                    >
+                      <span>🖨️</span>
+                      <span>معاينة وتصدير (طباعة / PDF / PNG / JPEG)</span>
+                    </button>
+                  </div>
+
+                  {viewingOrder.orderSpecs ? (() => {
+                    const sp = viewingOrder.orderSpecs;
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-2">
+                          <h5 className="font-black text-gray-800 border-b pb-1.5">1️⃣ مواصفات الكرتونة والمقاسات</h5>
+                          <div className="flex justify-between"><span className="text-gray-500">اسم الكرتونة:</span><span className="font-bold">{sp.cartonName || viewingOrder.outputProductName || viewingOrder.name}</span></div>
+                          <div className="flex justify-between"><span className="text-gray-500">الكمية المطلوبة:</span><span className="font-black text-indigo-700">{viewingOrder.plannedQuantity} كرتونة</span></div>
+                          <div className="flex justify-between"><span className="text-gray-500">المقاس (ط × ع × ار):</span><span className="font-bold">{sp.lengthCm} × {sp.widthCm} × {sp.heightCm} سم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-500">مساحة العمل (الشيت):</span><span className="font-bold">{sp.blankWidthCm} × {sp.blankLengthCm} سم ({sp.blankAreaM2} م²/كرتونة)</span></div>
+                        </div>
+
+                        <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-4 space-y-2">
+                          <h5 className="font-black text-amber-900 border-b border-amber-200 pb-1.5">2️⃣ مرحلة خط الكوروجيتور (الشيت والورق)</h5>
+                          <div className="flex justify-between"><span className="text-gray-600">مقاس شيت الكوروجيتور:</span><span className="font-bold">{sp.corrugatorSheetWidthCm} × {sp.corrugatorSheetLengthCm} سم ({sp.corrugatorSheetCount} شيت)</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">نوع الفلوت:</span><span className="font-bold">{sp.fluteType} (معامل {sp.fluteTakeUpFactor})</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">التيست لاينر الخارجي ({sp.outerTestLinerGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.outerTestLinerKg} كجم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">الفلوت المضلع ({sp.flutingGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.flutingKg} كجم</span></div>
+                          {sp.innerLinerGsm > 0 && (
+                            <div className="flex justify-between"><span className="text-gray-600">البطانة الداخلية ({sp.innerLinerGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.innerLinerKg} كجم</span></div>
+                          )}
+                          <div className="flex justify-between"><span className="text-gray-600">خلطة النشا ({sp.starchRateGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.starchMixKg} كجم</span></div>
+                        </div>
+
+                        <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-2">
+                          <h5 className="font-black text-blue-900 border-b border-blue-200 pb-1.5">3️⃣ مرحلة الدمج واللامينيتور</h5>
+                          <div className="flex justify-between"><span className="text-gray-600">نوع التغطية / الدمج:</span><span className="font-bold">{sp.laminatorTopLayerType || 'بدون'}</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">معدل الغراء:</span><span className="font-bold">{sp.laminatorGlueRateGsm} جم/م²</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الغراء المطلوب:</span><span className="font-black text-blue-900">{sp.laminatorGlueKg} كجم</span></div>
+                        </div>
+
+                        <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-4 space-y-2">
+                          <h5 className="font-black text-emerald-900 border-b border-emerald-200 pb-1.5">4️⃣ مرحلة التقفيل والتدبيس والربط</h5>
+                          <div className="flex justify-between"><span className="text-gray-600">دبابيس الكرتونة الواحدة:</span><span className="font-bold">{sp.staplesPerCarton} دبوس</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الدبابيس:</span><span className="font-black text-emerald-900">{sp.totalStaples} دبوس</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">عدد الكراتين بالربطة:</span><span className="font-bold">{sp.cartonsPerBundle} كرتونة ({sp.bundleWrapCount} لفة)</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الربطات:</span><span className="font-black text-emerald-900">{sp.totalBundles} ربطة</span></div>
+                        </div>
+                      </div>
+                    );
+                  })() : (
+                    <div className="p-8 text-center bg-gray-50 border border-dashed border-gray-300 rounded-xl text-gray-500 text-xs">
+                      لم يتم إدخال مواصفات فنية تفصيلية لهذا الأمر بعد. يمكنك إضافتها من خلال زر <strong>تعديل الأمر ← مواصفات الأوردر والمشرف</strong>.
+                    </div>
+                  )}
                 </div>
               )}
             </div>

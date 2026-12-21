@@ -662,6 +662,44 @@ export interface ProductionScrap {
 
 export type ProductionOrderStatus = 'draft' | 'in_progress' | 'completed' | 'cancelled';
 
+export interface ProductionOrderSpecs {
+  cartonName?: string;
+  boxType?: string;
+  layersCount?: 3 | 5;
+  fluteType?: 'E' | 'B' | 'C' | 'BC' | 'F';
+  fluteTakeUpFactor?: number;
+  lengthCm?: number;
+  widthCm?: number;
+  heightCm?: number;
+  blankLengthCm?: number;
+  blankWidthCm?: number;
+  corrugatorSheetLengthCm?: number;
+  corrugatorSheetWidthCm?: number;
+  upsPerSheet?: number;
+  wastePercent?: number;
+  sheetsRequired?: number;
+  outerTestMaterial?: string;
+  outerTestGsm?: number;
+  outerTestKg?: number;
+  fluteMaterial?: string;
+  fluteGsm?: number;
+  fluteKg?: number;
+  innerLinerMaterial?: string;
+  innerLinerGsm?: number;
+  innerLinerKg?: number;
+  starchRateGsm?: number;
+  starchKg?: number;
+  hasLaminator?: boolean;
+  laminatorGlueRateGsm?: number;
+  laminatorGlueKg?: number;
+  finishingMethod?: 'staple' | 'glue' | 'both';
+  staplesPerCarton?: number;
+  totalStaples?: number;
+  cartonsPerBundle?: number;
+  totalBundles?: number;
+  supervisorNotes?: string;
+}
+
 export interface ProductionOrder {
   id: string;
   code: string;
@@ -700,6 +738,7 @@ export interface ProductionOrder {
   outputProductName: string;
   outputWarehouseId: string;
   journalEntryId?: string;
+  orderSpecs?: ProductionOrderSpecs;
   notes?: string;
   createdAt: string;
 }

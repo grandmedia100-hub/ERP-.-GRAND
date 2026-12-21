@@ -1,0 +1,366 @@
+import type { CompanyInfo, ProductionOrder, ProductionOrderSpecs } from '../types.ts';
+
+export const DEFAULT_FLUTE_FACTORS: Record<string, number> = {
+  E: 1.27,
+  B: 1.35,
+  C: 1.42,
+  BC: 1.4,
+  F: 1.22,
+};
+
+export function createDefaultOrderSpecs(cartonName = ''): ProductionOrderSpecs {
+  return {
+    cartonName,
+    boxType: 'كرتونة عادية (RSC)',
+    layersCount: 3,
+    fluteType: 'B',
+    fluteTakeUpFactor: 1.35,
+    lengthCm: 0,
+    widthCm: 0,
+    heightCm: 0,
+    blankLengthCm: 0,
+    blankWidthCm: 0,
+    corrugatorSheetLengthCm: 0,
+    corrugatorSheetWidthCm: 0,
+    upsPerSheet: 1,
+    wastePercent: 3,
+    sheetsRequired: 0,
+    outerTestMaterial: 'تيست لاينر (Test Liner)',
+    outerTestGsm: 150,
+    outerTestKg: 0,
+    fluteMaterial: 'ورق فلوت (Fluting)',
+    fluteGsm: 115,
+    fluteKg: 0,
+    innerLinerMaterial: 'كرافت / رمادي داخلي',
+    innerLinerGsm: 125,
+    innerLinerKg: 0,
+    starchRateGsm: 15,
+    starchKg: 0,
+    hasLaminator: false,
+    laminatorGlueRateGsm: 18,
+    laminatorGlueKg: 0,
+    finishingMethod: 'staple',
+    staplesPerCarton: 4,
+    totalStaples: 0,
+    cartonsPerBundle: 25,
+    totalBundles: 0,
+    supervisorNotes: '',
+  };
+}
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/**
+ * Computes all corrugator sheet counts, paper/starch/glue weights (kg),
+ * staples, and bundles from the carton dimensions and planned quantity.
+ */
+export function recalculateOrderSpecs(
+  specs: ProductionOrderSpecs,
+  plannedQuantity: number
+): ProductionOrderSpecs {
+  const qty = Math.max(0, Number(plannedQuantity) || 0);
+  const ups = Math.max(1, Number(specs.upsPerSheet) || 1);
+  const waste = Math.max(0, Number(specs.wastePercent) || 0);
+
+  const sheetsRequired = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
+
+  const sheetL = Number(specs.corrugatorSheetLengthCm) || Number(specs.blankLengthCm) || 0;
+  const sheetW = Number(specs.corrugatorSheetWidthCm) || Number(specs.blankWidthCm) || 0;
+  const sheetAreaM2 = (sheetL * sheetW) / 10000;
+  const totalAreaM2 = sheetsRequired * sheetAreaM2;
+
+  const takeUp = Number(specs.fluteTakeUpFactor) || DEFAULT_FLUTE_FACTORS[specs.fluteType || 'B'] || 1.35;
+  const outerGsm = Number(specs.outerTestGsm) || 0;
+  const fluteGsm = Number(specs.fluteGsm) || 0;
+  const innerGsm = Number(specs.innerLinerGsm) || 0;
+  const starchGsm = Number(specs.starchRateGsm) || 0;
+  const glueGsm = specs.hasLaminator ? (Number(specs.laminatorGlueRateGsm) || 0) : 0;
+
+  const outerTestKg = totalAreaM2 > 0 ? r2((totalAreaM2 * outerGsm) / 1000) : 0;
+  const fluteKg = totalAreaM2 > 0 ? r2((totalAreaM2 * fluteGsm * takeUp) / 1000) : 0;
+  const innerLinerKg = totalAreaM2 > 0 ? r2((totalAreaM2 * innerGsm) / 1000) : 0;
+  const starchKg = totalAreaM2 > 0 ? r2((totalAreaM2 * starchGsm) / 1000) : 0;
+  const laminatorGlueKg = totalAreaM2 > 0 && specs.hasLaminator ? r2((totalAreaM2 * glueGsm) / 1000) : 0;
+
+  const staplesPerCarton = specs.finishingMethod === 'glue' ? 0 : Math.max(0, Number(specs.staplesPerCarton) || 0);
+  const totalStaples = Math.ceil(qty * staplesPerCarton);
+
+  const cartonsPerBundle = Math.max(0, Number(specs.cartonsPerBundle) || 0);
+  const totalBundles = cartonsPerBundle > 0 && qty > 0 ? Math.ceil(qty / cartonsPerBundle) : 0;
+
+  return {
+    ...specs,
+    sheetsRequired,
+    outerTestKg,
+    fluteKg,
+    innerLinerKg,
+    starchKg,
+    laminatorGlueKg,
+    totalStaples,
+    totalBundles,
+  };
+}
+
+/**
+ * Generates an A4 Supervisor Job Sheet HTML WITHOUT any financial prices or costs.
+ * Designed for direct Print / PDF / PNG / JPEG export via `openReportExportWindow`.
+ */
+export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?: Partial<CompanyInfo>): string {
+  const s = order.orderSpecs || {};
+  const compName = companyInfo?.name || 'MediaHive ERP';
+  const compLogo = companyInfo?.logo || '';
+  const compAddress = companyInfo?.address || '';
+  const compPhone = companyInfo?.phone || '';
+
+  const cartonTitle = s.cartonName || order.outputProductName || order.name;
+  const dimsText = (s.lengthCm || s.widthCm || s.heightCm)
+    ? `${s.lengthCm || 0} × ${s.widthCm || 0} × ${s.heightCm || 0} سم`
+    : 'غير محدد';
+  const blankText = (s.blankLengthCm || s.blankWidthCm)
+    ? `${s.blankLengthCm || 0} × ${s.blankWidthCm || 0} سم`
+    : 'غير محدد';
+  const sheetText = (s.corrugatorSheetLengthCm || s.corrugatorSheetWidthCm)
+    ? `${s.corrugatorSheetLengthCm || 0} × ${s.corrugatorSheetWidthCm || 0} سم`
+    : 'غير محدد';
+
+  const finishingLabel =
+    s.finishingMethod === 'glue' ? 'لصق غراء' :
+    s.finishingMethod === 'both' ? 'تدبيس + لصق' : 'تدبيس (دبوس)';
+
+  return `
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="UTF-8">
+        <title>كارت تشغيل مشرف الإنتاج - ${order.code}</title>
+        <style>
+          body { font-family: 'Cairo', 'Tajawal', Tahoma, Arial, sans-serif; direction: rtl; color: #0f172a; }
+          .sheet-header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 3px solid #047857; padding-bottom: 12px; margin-bottom: 14px;
+          }
+          .sheet-header img { max-height: 58px; object-fit: contain; }
+          .sheet-title { text-align: center; }
+          .sheet-title h1 { margin: 0; font-size: 20px; font-weight: 800; color: #064e3b; }
+          .sheet-title p { margin: 2px 0 0; font-size: 11px; color: #475569; font-weight: 700; }
+          .code-box { text-align: left; }
+          .code-badge {
+            display: inline-block; background: #ecfdf5; border: 1.5px solid #059669;
+            color: #065f46; padding: 4px 10px; border-radius: 8px; font-family: monospace; font-weight: 800; font-size: 14px;
+          }
+          .info-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+            background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px;
+            font-size: 12px;
+          }
+          .info-item span.lbl { color: #64748b; font-weight: 700; display: block; font-size: 10.5px; }
+          .info-item span.val { color: #0f172a; font-weight: 800; font-size: 12.5px; }
+          .qty-highlight { color: #1d4ed8 !important; font-size: 15px !important; }
+          .stage-card {
+            border: 1.5px solid #cbd5e1; border-radius: 10px; overflow: hidden; margin-bottom: 12px;
+            page-break-inside: avoid;
+          }
+          .stage-head {
+            background: #0f172a; color: #ffffff; padding: 7px 12px; font-size: 12.5px; font-weight: 800;
+            display: flex; justify-content: space-between; align-items: center;
+          }
+          .stage-head.corrugator { background: #065f46; }
+          .stage-head.laminator { background: #1e40af; }
+          .stage-head.finishing { background: #7c2d12; }
+          .stage-body { padding: 10px 12px; background: #ffffff; font-size: 12px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; }
+          th { background: #f1f5f9; color: #1e293b; font-weight: 800; }
+          .num { font-weight: 800; color: #065f46; text-align: center; }
+          .check-col { width: 85px; text-align: center; color: #94a3b8; font-family: monospace; }
+          .notes-box {
+            background: #fffbeb; border: 1.5px solid #f59e0b; border-radius: 8px; padding: 9px 12px;
+            font-size: 11.5px; margin-bottom: 14px;
+          }
+          .sigs {
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+            margin-top: 20px; padding-top: 12px; border-top: 1.5px dashed #cbd5e1; text-align: center; font-size: 11px;
+          }
+          .sig-line { margin-top: 28px; border-top: 1px dashed #64748b; padding-top: 3px; color: #64748b; }
+          .footer-line { margin-top: 14px; text-align: center; font-size: 10px; color: #64748b; }
+        </style>
+      </head>
+      <body>
+        <div class="sheet-header">
+          <div>${compLogo ? `<img src="${compLogo}" alt="Logo">` : `<strong style="font-size:16px;color:#064e3b;">${compName}</strong>`}</div>
+          <div class="sheet-title">
+            <h1>كارت تشغيل أمر إنتاج (نسخة مشرف الإنتاج)</h1>
+            <p>مواصفات الكرتونة ومراحل التصنيع والخامات المطلوبة (بدون أسعار)</p>
+          </div>
+          <div class="code-box">
+            <div class="code-badge">${order.code}</div>
+            <div style="font-size:10.5px;color:#475569;margin-top:3px;">تاريخ الأمر: ${order.date}</div>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-item"><span class="lbl">اسم الكرتونة / الصنف</span><span class="val">${cartonTitle}</span></div>
+          <div class="info-item"><span class="lbl">الكمية المطلوبة للإنتاج</span><span class="val qty-highlight">${(Number(order.plannedQuantity) || 0).toLocaleString('en-US')} كرتونة</span></div>
+          <div class="info-item"><span class="lbl">العميل / الجهة</span><span class="val">${order.customerName || 'مخزون داخلي'}</span></div>
+          <div class="info-item"><span class="lbl">نوع العلبة والطبقات</span><span class="val">${s.boxType || 'كرتونة عادية'} (${s.layersCount || 3} طبقات - فلوت ${s.fluteType || 'B'})</span></div>
+          <div class="info-item"><span class="lbl">مقاس الكرتونة (طول × عرض × ارتفاع)</span><span class="val">${dimsText}</span></div>
+          <div class="info-item"><span class="lbl">تاريخ التسليم المستهدف</span><span class="val">${order.toDate || order.fromDate || '—'}</span></div>
+        </div>
+
+        <!-- Stage 1: Corrugator -->
+        <div class="stage-card">
+          <div class="stage-head corrugator">
+            <span>1️⃣ مرحلة خط الكوروجيتور وإنتاج الشيت</span>
+            <span>مساحة العمل: ${blankText} | شيت الكوروجيتور: ${sheetText}</span>
+          </div>
+          <div class="stage-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>البند / الخامة</th>
+                  <th>المواصفة / الجراماج</th>
+                  <th style="text-align:center;">الكمية المطلوبة للأوردر</th>
+                  <th class="check-col">تم التنفيذ [✓]</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>الشيتات المطلوبة من الكوروجيتور</strong></td>
+                  <td>مقاس الشيت: ${sheetText} • علب بالشيت: ${s.upsPerSheet || 1} • هالك: ${s.wastePercent ?? 3}%</td>
+                  <td class="num">${(Number(s.sheetsRequired) || 0).toLocaleString('en-US')} شيت</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                <tr>
+                  <td><strong>الطبقة الخارجية (تيست Test)</strong></td>
+                  <td>${s.outerTestMaterial || 'تيست لاينر'} — ${s.outerTestGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(s.outerTestKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                <tr>
+                  <td><strong>الطبقة المضلعة (فلوت Fluting)</strong></td>
+                  <td>${s.fluteMaterial || 'فلوت'} — ${s.fluteGsm || 0} جم/م² (معامل تموج: ${s.fluteTakeUpFactor || 1.35})</td>
+                  <td class="num">${(Number(s.fluteKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                ${(Number(s.innerLinerGsm) || 0) > 0 ? `
+                <tr>
+                  <td><strong>البطانة الداخلية (Liner)</strong></td>
+                  <td>${s.innerLinerMaterial || 'بطانة'} — ${s.innerLinerGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(s.innerLinerKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>` : ''}
+                <tr>
+                  <td><strong>خلطة النشا (غراء الكوروجيتور)</strong></td>
+                  <td>معدل الاستهلاك: ${s.starchRateGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(s.starchKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${s.hasLaminator ? `
+        <!-- Stage 2: Laminator -->
+        <div class="stage-card">
+          <div class="stage-head laminator">
+            <span>2️⃣ مرحلة الدمج واللامينيتور (تبطين الأوفست)</span>
+            <span>مطلوب للتشغيل</span>
+          </div>
+          <div class="stage-body">
+            <table>
+              <tbody>
+                <tr>
+                  <td><strong>غراء الدمج / اللامينيتور</strong></td>
+                  <td>معدل الاستهلاك: ${s.laminatorGlueRateGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(s.laminatorGlueKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
+
+        <!-- Stage 3: Finishing & Bundling -->
+        <div class="stage-card">
+          <div class="stage-head finishing">
+            <span>${s.hasLaminator ? '3️⃣' : '2️⃣'} مرحلة التكسير والتقفيل والتحزيم</span>
+            <span>مساحة العمل: ${blankText}</span>
+          </div>
+          <div class="stage-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>البيان</th>
+                  <th>المعدل لكل كرتونة / ربطة</th>
+                  <th style="text-align:center;">الإجمالي المطلوب للأوردر</th>
+                  <th class="check-col">تم التنفيذ [✓]</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>التقفيل (${finishingLabel})</strong></td>
+                  <td>${s.finishingMethod === 'glue' ? 'تقفيل بالغراء' : `${s.staplesPerCarton || 0} دبوس / كرتونة`}</td>
+                  <td class="num">${s.finishingMethod === 'glue' ? 'حسب التشغيل' : `${(Number(s.totalStaples) || 0).toLocaleString('en-US')} دبوس`}</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                <tr>
+                  <td><strong>التحزيم والربطات</strong></td>
+                  <td>${s.cartonsPerBundle || 0} كرتونة / ربطة</td>
+                  <td class="num">${(Number(s.totalBundles) || 0).toLocaleString('en-US')} ربطة</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${(order.bomItems || []).length > 0 ? `
+        <div class="stage-card">
+          <div class="stage-head">
+            <span>📦 إذن صرف المخزن (الخامات المسجلة بالأمر - بدون أسعار)</span>
+            <span>${(order.bomItems || []).length} بند</span>
+          </div>
+          <div class="stage-body">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:35px;text-align:center;">#</th>
+                  <th>اسم الخامة</th>
+                  <th style="text-align:center;">الكمية المطلوبة</th>
+                  <th style="text-align:center;">الوحدة</th>
+                  <th class="check-col">تم الصرف [✓]</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(order.bomItems || []).map((item, idx) => `
+                  <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td><strong>${item.productName}</strong></td>
+                    <td class="num">${item.quantity}</td>
+                    <td style="text-align:center;">${item.unit}</td>
+                    <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
+
+        ${(s.supervisorNotes || order.notes) ? `
+        <div class="notes-box">
+          <strong>⚠️ تعليمات فنية لمشرف الإنتاج:</strong><br>
+          ${[s.supervisorNotes, order.notes].filter(Boolean).join(' — ')}
+        </div>` : ''}
+
+        <div class="sigs">
+          <div><div>مسؤول التخطيط</div><div class="sig-line">التوقيع</div></div>
+          <div><div>مشرف الكوروجيتور</div><div class="sig-line">التوقيع</div></div>
+          <div><div>مشرف التقفيل والتحزيم</div><div class="sig-line">التوقيع</div></div>
+          <div><div>مراقب الجودة</div><div class="sig-line">التوقيع</div></div>
+        </div>
+
+        <div class="footer-line">${compName}${compAddress ? ' — ' + compAddress : ''}${compPhone ? ' — هاتف: ' + compPhone : ''}</div>
+      </body>
+    </html>
+  `;
+}
