@@ -1,38 +1,40 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense, lazy } from 'react';
 import type { Page, Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, Account, User, JournalEntry, JournalEntryLine, LogEntry, ThemeSettings, Quotation, TreasuryTransfer, StockTransaction, Warehouse, FixedAsset, DepreciationEntry, BillOfMaterials, ProductionOrder, ProductionPlan, ModulePostingSettings, PurchaseRequest, PurchaseOrder, PrintingJobOrder, ConsolidatedVendorInvoice, ToolingAsset, CustomerPaperTransaction } from './types.ts';
 
-// Component Imports
+// Core Eager Imports (Login, Layout, Dashboard)
 import Sidebar from './components/Sidebar.tsx';
 import Dashboard from './components/Dashboard.tsx';
-import Sales from './components/Sales.tsx';
-import Purchases from './components/Purchases.tsx';
-import PurchaseRequests from './components/PurchaseRequests.tsx';
-import PurchaseOrders from './components/PurchaseOrders.tsx';
-import Inventory from './components/Inventory.tsx';
-import WarehouseModule from './components/WarehouseModule.tsx';
-import JournalEntries from './components/JournalEntries.tsx';
-import Customers from './components/Customers.tsx';
-import Suppliers from './components/Suppliers.tsx';
-import Reports from './components/Reports.tsx';
-import Quotations from './components/Quotations.tsx';
-import Treasury from './components/Treasury.tsx';
-import Settings from './components/Settings.tsx';
-import BackupSettings from './components/BackupSettings.tsx';
-import ChartOfAccounts from './components/ChartOfAccounts.tsx';
 import Login from './components/Login.tsx';
-import UsersManagement from './components/UsersManagement.tsx';
-import AuditLog from './components/AuditLog.tsx';
-import FixedAssets from './components/FixedAssets.tsx';
-import Manufacturing from './components/Manufacturing.tsx';
-import PrintingJobOrders from './components/PrintingJobOrders.tsx';
-import AccountingSettingsPage from './components/AccountingSettingsPage.tsx';
-import CommandPalette from './components/CommandPalette.tsx';
-import AccountingAuditModal from './components/AccountingAuditModal.tsx';
-import CashFlowForecastModal from './components/CashFlowForecastModal.tsx';
-import VATDeclarationModal from './components/VATDeclarationModal.tsx';
 import ToastContainer from './components/ToastContainer.tsx';
 import NotificationCenter from './components/NotificationCenter.tsx';
 import { showNotification } from './services/notificationService.ts';
+
+// Lazy-loaded Pages & Heavy Modals (Code Splitting for fast startup)
+const Sales = lazy(() => import('./components/Sales.tsx'));
+const Purchases = lazy(() => import('./components/Purchases.tsx'));
+const PurchaseRequests = lazy(() => import('./components/PurchaseRequests.tsx'));
+const PurchaseOrders = lazy(() => import('./components/PurchaseOrders.tsx'));
+const Inventory = lazy(() => import('./components/Inventory.tsx'));
+const WarehouseModule = lazy(() => import('./components/WarehouseModule.tsx'));
+const JournalEntries = lazy(() => import('./components/JournalEntries.tsx'));
+const Customers = lazy(() => import('./components/Customers.tsx'));
+const Suppliers = lazy(() => import('./components/Suppliers.tsx'));
+const Reports = lazy(() => import('./components/Reports.tsx'));
+const Quotations = lazy(() => import('./components/Quotations.tsx'));
+const Treasury = lazy(() => import('./components/Treasury.tsx'));
+const Settings = lazy(() => import('./components/Settings.tsx'));
+const BackupSettings = lazy(() => import('./components/BackupSettings.tsx'));
+const ChartOfAccounts = lazy(() => import('./components/ChartOfAccounts.tsx'));
+const UsersManagement = lazy(() => import('./components/UsersManagement.tsx'));
+const AuditLog = lazy(() => import('./components/AuditLog.tsx'));
+const FixedAssets = lazy(() => import('./components/FixedAssets.tsx'));
+const Manufacturing = lazy(() => import('./components/Manufacturing.tsx'));
+const PrintingJobOrders = lazy(() => import('./components/PrintingJobOrders.tsx'));
+const AccountingSettingsPage = lazy(() => import('./components/AccountingSettingsPage.tsx'));
+const CommandPalette = lazy(() => import('./components/CommandPalette.tsx'));
+const AccountingAuditModal = lazy(() => import('./components/AccountingAuditModal.tsx'));
+const CashFlowForecastModal = lazy(() => import('./components/CashFlowForecastModal.tsx'));
+const VATDeclarationModal = lazy(() => import('./components/VATDeclarationModal.tsx'));
 
 // Data Imports
 import * as initialData from './data.ts';
@@ -107,7 +109,11 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
 
     useEffect(() => {
         let isSubscribed = true;
-        const fetchServer = () => {
+        let lastFetchAt = 0;
+        const fetchServer = (force: boolean = false) => {
+            const now = Date.now();
+            if (!force && now - lastFetchAt < 15000) return;
+            lastFetchAt = now;
             const branchQuery = branchId ? `?branch=${encodeURIComponent(branchId)}` : '';
             apiService.request('/api/' + tableName + branchQuery).then((serverData) => {
                 if (!isSubscribed || !Array.isArray(serverData)) return;
@@ -143,18 +149,19 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
             });
         };
 
-        fetchServer();
-        const interval = setInterval(fetchServer, 25000);
-        const onRefresh = () => fetchServer();
-        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
-        window.addEventListener('erp:cloud-refresh', onRefresh);
-        window.addEventListener('focus', onRefresh);
+        fetchServer(true);
+        const interval = setInterval(() => fetchServer(true), 60000);
+        const onForceRefresh = () => fetchServer(true);
+        const onSoftRefresh = () => fetchServer(false);
+        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(false); };
+        window.addEventListener('erp:cloud-refresh', onForceRefresh);
+        window.addEventListener('focus', onSoftRefresh);
         document.addEventListener('visibilitychange', onVisibility);
         return () => {
             isSubscribed = false;
             clearInterval(interval);
-            window.removeEventListener('erp:cloud-refresh', onRefresh);
-            window.removeEventListener('focus', onRefresh);
+            window.removeEventListener('erp:cloud-refresh', onForceRefresh);
+            window.removeEventListener('focus', onSoftRefresh);
             document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [key, tableName, branchId]);
@@ -215,7 +222,11 @@ const useKVServerState = <T,>(defaultValue: T[], kvKey: string): [T[], React.Dis
 
     useEffect(() => {
         let isSubscribed = true;
-        const fetchServer = () => {
+        let lastFetchAt = 0;
+        const fetchServer = (force: boolean = false) => {
+            const now = Date.now();
+            if (!force && now - lastFetchAt < 15000) return;
+            lastFetchAt = now;
             apiService.request('/api/kv/' + kvKey).then((serverData: any) => {
                 if (!isSubscribed) return;
                 const localArr = Array.isArray(dataRef.current) ? dataRef.current : [];
@@ -234,18 +245,19 @@ const useKVServerState = <T,>(defaultValue: T[], kvKey: string): [T[], React.Dis
                 }
             }).catch(() => {});
         };
-        fetchServer();
-        const interval = setInterval(fetchServer, 25000);
-        const onRefresh = () => fetchServer();
-        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(); };
-        window.addEventListener('erp:cloud-refresh', onRefresh);
-        window.addEventListener('focus', onRefresh);
+        fetchServer(true);
+        const interval = setInterval(() => fetchServer(true), 60000);
+        const onForceRefresh = () => fetchServer(true);
+        const onSoftRefresh = () => fetchServer(false);
+        const onVisibility = () => { if (document.visibilityState === 'visible') fetchServer(false); };
+        window.addEventListener('erp:cloud-refresh', onForceRefresh);
+        window.addEventListener('focus', onSoftRefresh);
         document.addEventListener('visibilitychange', onVisibility);
         return () => {
             isSubscribed = false;
             clearInterval(interval);
-            window.removeEventListener('erp:cloud-refresh', onRefresh);
-            window.removeEventListener('focus', onRefresh);
+            window.removeEventListener('erp:cloud-refresh', onForceRefresh);
+            window.removeEventListener('focus', onSoftRefresh);
             document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [kvKey]);
@@ -1378,7 +1390,9 @@ const App: React.FC = () => {
                             </button>
                         </div>
                     </div>
-                    {renderPageContent()}
+                    <Suspense fallback={<div className="flex items-center justify-center p-12 text-gray-500 font-semibold">جاري تحميل القسم...</div>}>
+                        {renderPageContent()}
+                    </Suspense>
                 </main>
             </div>
             
@@ -1403,62 +1417,78 @@ const App: React.FC = () => {
             )}
 
             {/* Global Command Palette (Ctrl + K) */}
-            <CommandPalette
-                isOpen={isCommandPaletteOpen}
-                onClose={() => setIsCommandPaletteOpen(false)}
-                onNavigate={(page) => setActivePage(page as Page)}
-                customers={customers}
-                suppliers={suppliers}
-                products={products}
-                salesInvoices={salesInvoices}
-                purchaseInvoices={purchaseInvoices}
-                currentUser={currentUser || undefined}
-                onOpenAccountingAudit={() => setIsAuditModalOpen(true)}
-                onOpenCashFlowForecast={() => setIsCashFlowModalOpen(true)}
-                onOpenVATDeclaration={() => setIsVATModalOpen(true)}
-            />
+            {isCommandPaletteOpen && (
+                <Suspense fallback={null}>
+                    <CommandPalette
+                        isOpen={isCommandPaletteOpen}
+                        onClose={() => setIsCommandPaletteOpen(false)}
+                        onNavigate={(page) => setActivePage(page as Page)}
+                        customers={customers}
+                        suppliers={suppliers}
+                        products={products}
+                        salesInvoices={salesInvoices}
+                        purchaseInvoices={purchaseInvoices}
+                        currentUser={currentUser || undefined}
+                        onOpenAccountingAudit={() => setIsAuditModalOpen(true)}
+                        onOpenCashFlowForecast={() => setIsCashFlowModalOpen(true)}
+                        onOpenVATDeclaration={() => setIsVATModalOpen(true)}
+                    />
+                </Suspense>
+            )}
 
             {/* Accounting Audit Modal */}
-            <AccountingAuditModal
-                isOpen={isAuditModalOpen}
-                onClose={() => setIsAuditModalOpen(false)}
-                accounts={accounts}
-                journalEntries={journalEntries}
-                customers={customers}
-                suppliers={suppliers}
-                products={products}
-                salesInvoices={salesInvoices}
-                purchaseInvoices={purchaseInvoices}
-                customerPayments={customerPayments}
-                supplierPayments={supplierPayments}
-                currentBranchId={currentBranchId}
-                onOpenJournalEntry={(id) => {
-                    setActivePage('journalEntries');
-                    setIsAuditModalOpen(false);
-                }}
-            />
+            {isAuditModalOpen && (
+                <Suspense fallback={null}>
+                    <AccountingAuditModal
+                        isOpen={isAuditModalOpen}
+                        onClose={() => setIsAuditModalOpen(false)}
+                        accounts={accounts}
+                        journalEntries={journalEntries}
+                        customers={customers}
+                        suppliers={suppliers}
+                        products={products}
+                        salesInvoices={salesInvoices}
+                        purchaseInvoices={purchaseInvoices}
+                        customerPayments={customerPayments}
+                        supplierPayments={supplierPayments}
+                        currentBranchId={currentBranchId}
+                        onOpenJournalEntry={(id) => {
+                            setActivePage('journalEntries');
+                            setIsAuditModalOpen(false);
+                        }}
+                    />
+                </Suspense>
+            )}
 
             {/* Cash Flow Forecast Modal */}
-            <CashFlowForecastModal
-                isOpen={isCashFlowModalOpen}
-                onClose={() => setIsCashFlowModalOpen(false)}
-                salesInvoices={salesInvoices}
-                purchaseInvoices={purchaseInvoices}
-                customerPayments={customerPayments}
-                supplierPayments={supplierPayments}
-                expenses={expenses}
-                accounts={accounts}
-            />
+            {isCashFlowModalOpen && (
+                <Suspense fallback={null}>
+                    <CashFlowForecastModal
+                        isOpen={isCashFlowModalOpen}
+                        onClose={() => setIsCashFlowModalOpen(false)}
+                        salesInvoices={salesInvoices}
+                        purchaseInvoices={purchaseInvoices}
+                        customerPayments={customerPayments}
+                        supplierPayments={supplierPayments}
+                        expenses={expenses}
+                        accounts={accounts}
+                    />
+                </Suspense>
+            )}
 
             {/* VAT Declaration Modal */}
-            <VATDeclarationModal
-                isOpen={isVATModalOpen}
-                onClose={() => setIsVATModalOpen(false)}
-                salesInvoices={salesInvoices}
-                purchaseInvoices={purchaseInvoices}
-                customers={customers}
-                suppliers={suppliers}
-            />
+            {isVATModalOpen && (
+                <Suspense fallback={null}>
+                    <VATDeclarationModal
+                        isOpen={isVATModalOpen}
+                        onClose={() => setIsVATModalOpen(false)}
+                        salesInvoices={salesInvoices}
+                        purchaseInvoices={purchaseInvoices}
+                        customers={customers}
+                        suppliers={suppliers}
+                    />
+                </Suspense>
+            )}
 
             {/* Global Toast Notifications & Audio Feedback */}
             <ToastContainer />

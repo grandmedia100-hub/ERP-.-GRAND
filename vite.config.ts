@@ -21,7 +21,17 @@ export default defineConfig(({ mode }) => {
     },
     base: './',
     build: {
-      chunkSizeWarningLimit: 2000,
+      chunkSizeWarningLimit: 1000,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'vendor-react': ['react', 'react-dom'],
+            'vendor-supabase': ['@supabase/supabase-js'],
+            'vendor-xlsx': ['xlsx'],
+            'vendor-charts': ['recharts'],
+          },
+        },
+      },
     },
   };
 });
