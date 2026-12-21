@@ -8,6 +8,7 @@ import apiService from '../services/api.ts';
 import { showNotification } from '../services/notificationService.ts';
 import { generateInvoiceWhatsAppText, openWhatsAppWithMessage } from '../utils/whatsappHelper.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
+import { openHtmlWithPopupFallback, openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface SalesProps {
   invoices: SalesInvoice[];
@@ -705,7 +706,7 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
                 <button type="button" onclick="window.print()" class="bar-btn bar-btn-print">🖨️ طباعة / حفظ PDF</button>
                 <button type="button" onclick="downloadInvoiceImage('png', this)" class="bar-btn bar-btn-png">🖼️ حفظ كصورة (PNG)</button>
                 <button type="button" onclick="downloadInvoiceImage('jpeg', this)" class="bar-btn bar-btn-jpeg">📷 حفظ صورة (JPEG)</button>
-                <button type="button" onclick="window.close()" class="bar-btn bar-btn-close">✕ إغلاق</button>
+                <button type="button" onclick="closeInvoicePreview()" class="bar-btn bar-btn-close">✕ إغلاق</button>
               </div>
             </div>
             <div class="bar-toggles">
@@ -804,6 +805,14 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
 
           <script src="${window.location.origin}/html-to-image.js"></script>
           <script>
+            function closeInvoicePreview() {
+              if (window.self !== window.top && window.parent) {
+                window.parent.postMessage({ type: 'erp:close-report-preview' }, '*');
+              } else {
+                window.close();
+              }
+            }
+
             function toggleSection(btn, cls) {
               var els = document.querySelectorAll('.' + cls);
               var isNowActive = !btn.classList.contains('active');
@@ -861,11 +870,7 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
         </body>
       </html>
     `;
-    const win = window.open('', '_blank');
-    if (win) {
-      win.document.write(printContent);
-      win.document.close();
-    }
+    openHtmlWithPopupFallback(printContent);
   };
 
   const handlePrintFilteredReport = () => {
@@ -950,12 +955,11 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
         </body>
       </html>
     `;
-    const win = window.open('', '_blank');
-    if (win) {
-      win.document.write(printContent);
-      win.document.close();
-      win.print();
-    }
+    openReportExportWindow(printContent, {
+      title: 'تقرير فواتير المبيعات',
+      fileName: 'تقرير_فواتير_المبيعات',
+      autoAction: 'print',
+    });
   };
 
   // Export Handler

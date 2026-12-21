@@ -6,6 +6,7 @@ import ConfirmationModal from './ConfirmationModal.tsx';
 import SupplierStatementModal from './SupplierStatementModal.tsx';
 import { showNotification } from '../services/notificationService.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
+import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 
 interface PurchasesProps {
   invoices: PurchaseInvoice[];
@@ -755,10 +756,11 @@ const Purchases: React.FC<PurchasesProps> = ({
         </body>
       </html>
     `;
-    const printWindow = window.open('', '_blank');
-    printWindow?.document.write(printContent);
-    printWindow?.document.close();
-    printWindow?.print();
+    openReportExportWindow(printContent, {
+      title: `فاتورة مشتريات #${invoice.id}`,
+      fileName: `فاتورة_مشتريات_${invoice.id}`,
+      autoAction: 'print',
+    });
   };
 
   return (
