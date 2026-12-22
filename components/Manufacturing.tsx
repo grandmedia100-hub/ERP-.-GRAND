@@ -6,8 +6,9 @@ import type {
 } from '../types.ts';
 import { showNotification } from '../services/notificationService.ts';
 import ManufacturingOrderSpecsSection from './ManufacturingOrderSpecsSection.tsx';
+import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalculator.tsx';
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
-import { buildSupervisorJobSheetHtml } from '../utils/supervisorJobSheet.ts';
+import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
 
 interface ManufacturingProps {
   products: Product[];
@@ -90,7 +91,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
 
   // ---- BOM Form ----
   const emptyBOM = (): Partial<BillOfMaterials> => ({
-    code: generateCode('BOM'), name: '', outputProductId: '', outputQuantity: 1, items: [], status: 'active', notes: ''
+    code: generateCode('BOM'), name: '', outputProductId: '', outputQuantity: 1, items: [], technicalSpecs: loadDefaultBOMSpecs(), status: 'active', notes: ''
   });
   const [bomForm, setBomForm] = useState<Partial<BillOfMaterials>>(emptyBOM());
 
@@ -121,6 +122,10 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       const q = Number(val);
       const uc = items[idx]?.unitCost || 0;
       items[idx] = { ...items[idx], quantity: q, totalCost: q * uc };
+    } else if (field === 'unitCost') {
+      const uc = Number(val);
+      const q = items[idx]?.quantity || 0;
+      items[idx] = { ...items[idx], unitCost: uc, totalCost: q * uc };
     } else {
       items[idx] = { ...items[idx], [field]: val };
     }
@@ -139,7 +144,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     const prod = products.find(p => p.id === bomForm.outputProductId);
     const totalCost = (bomForm.items || []).reduce((s, i) => {
       const p = products.find(x => x.id === i.productId);
-      return s + (i.quantity * (p?.costPrice || i.unitCost || 0));
+      const uc = i.unitCost !== undefined ? Number(i.unitCost) : (p?.costPrice || 0);
+      return s + (i.quantity * uc);
     }, 0);
 
     if (editingBOMId) {
@@ -151,6 +157,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputQuantity: Number(bomForm.outputQuantity) || 1,
         outputUnit: prod?.unit || b.outputUnit,
         items: bomForm.items || [],
+        technicalSpecs: bomForm.technicalSpecs,
         status: bomForm.status || 'active',
         notes: bomForm.notes,
         totalCost
@@ -167,6 +174,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputQuantity: Number(bomForm.outputQuantity) || 1,
         outputUnit: prod?.unit || 'قطعة',
         items: bomForm.items || [],
+        technicalSpecs: bomForm.technicalSpecs,
         status: bomForm.status || 'active',
         notes: bomForm.notes,
         totalCost,
@@ -388,6 +396,30 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       return { ...i, quantity: qty, unitCost: uc, totalCost: qty * uc };
     });
     const rawCost = bomItems.reduce((s, i) => s + (i.totalCost || 0), 0);
+    let inheritedSpecs = orderForm.orderSpecs;
+    if (bom.technicalSpecs) {
+      const ts = bom.technicalSpecs;
+      const baseSpecs = createDefaultOrderSpecs(prod?.name || bom.outputProductName || '');
+      inheritedSpecs = recalculateOrderSpecs({
+        ...baseSpecs,
+        layersCount: ts.layersCount,
+        fluteType: ts.fluteType,
+        fluteTakeUpFactor: ts.fluteTakeUpFactor,
+        lengthCm: ts.boxLengthCm || 0,
+        widthCm: ts.boxWidthCm || 0,
+        heightCm: ts.boxHeightCm || 0,
+        blankLengthCm: ts.sheetLengthCm || 0,
+        blankWidthCm: ts.sheetWidthCm || 0,
+        corrugatorSheetLengthCm: ts.sheetLengthCm || 0,
+        corrugatorSheetWidthCm: ts.sheetWidthCm || 0,
+        upsPerSheet: ts.upsPerSheet || 1,
+        wastePercent: ts.wastePercent ?? 3,
+        outerTestGsm: ts.outerTestGsm || 0,
+        fluteGsm: ts.flute1Gsm || 0,
+        innerLinerGsm: ts.backLinerGsm || 0,
+        hasLaminator: ts.hasLaminator,
+      }, plannedQty);
+    }
     setOrderForm(p => ({
       ...p,
       bomId,
@@ -397,7 +429,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       outputProductId: targetProdId,
       outputProductName: prod?.name || bom.outputProductName,
       name: p.name || `تصنيع: ${prod?.name || bom.outputProductName}`,
-      outputWarehouseId: p.outputWarehouseId || warehouses[0]?.id || ''
+      outputWarehouseId: p.outputWarehouseId || warehouses[0]?.id || '',
+      orderSpecs: inheritedSpecs,
     }));
   };
 
@@ -1476,6 +1509,15 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 </div>
               )}
 
+              {/* Technical Carton BOM Calculator */}
+              <BOMTechnicalCalculator
+                specs={bomForm.technicalSpecs}
+                outputQuantity={Number(bomForm.outputQuantity) || 1}
+                products={products}
+                onChange={(nextSpecs) => setBomForm(p => ({ ...p, technicalSpecs: nextSpecs }))}
+                onApplyToItems={(generatedItems, nextSpecs) => setBomForm(p => ({ ...p, items: generatedItems, technicalSpecs: nextSpecs }))}
+              />
+
               {/* Raw Materials Table */}
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -1511,7 +1553,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                     <tbody className="divide-y divide-gray-100">
                       {(bomForm.items || []).map((item, idx) => {
                         const rawProd = products.find(x => x.id === item.productId);
-                        const tc = (item.quantity || 0) * (rawProd?.costPrice || item.unitCost || 0);
+                        const unitCostVal = item.unitCost !== undefined ? Number(item.unitCost) : (rawProd?.costPrice || 0);
+                        const tc = (item.quantity || 0) * unitCostVal;
                         const isAvailable = rawProd && rawProd.quantity >= (item.quantity || 0);
 
                         return (
@@ -1552,7 +1595,14 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               {rawProd?.unit || item.unit || '—'}
                             </td>
                             <td className="p-2 text-center text-gray-700 font-medium">
-                              {(rawProd?.costPrice || item.unitCost || 0).toFixed(2)}
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="w-24 p-1.5 border border-gray-300 rounded-lg text-center font-bold text-xs bg-white"
+                                value={unitCostVal}
+                                onChange={e => handleBOMItemChange(idx, 'unitCost', e.target.value)}
+                              />
                             </td>
                             <td className="p-2 text-center font-bold text-blue-700">
                               {tc.toFixed(2)} ج.م

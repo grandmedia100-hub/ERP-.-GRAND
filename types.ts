@@ -582,6 +582,47 @@ export interface BOMItem {
   warehouseId?: string;
 }
 
+export interface BOMTechnicalSpecs {
+  sheetLengthCm: number;
+  sheetWidthCm: number;
+  upsPerSheet: number;
+  wastePercent: number;
+  boxLengthCm?: number;
+  boxWidthCm?: number;
+  boxHeightCm?: number;
+  layersCount: 3 | 5;
+  fluteType: string;
+  fluteTakeUpFactor: number;
+  flute2Type?: string;
+  flute2TakeUpFactor?: number;
+  outerTestProductId?: string;
+  outerTestGsm: number;
+  flute1ProductId?: string;
+  flute1Gsm: number;
+  middleLinerProductId?: string;
+  middleLinerGsm: number;
+  flute2ProductId?: string;
+  flute2Gsm: number;
+  backLinerProductId?: string;
+  backLinerGsm: number;
+  starchProductId?: string;
+  starchKgPerTon: number;
+  hasLaminator: boolean;
+  glueProductId?: string;
+  glueKgPerTon: number;
+  // Computed per-unit summary
+  unitAreaM2: number;
+  outerTestKg: number;
+  flute1Kg: number;
+  middleLinerKg: number;
+  flute2Kg: number;
+  backLinerKg: number;
+  singleFacerBaseKg: number;
+  totalPaperKg: number;
+  starchKg: number;
+  glueKg: number;
+}
+
 export interface BillOfMaterials {
   id: string;
   code: string;
@@ -591,6 +632,7 @@ export interface BillOfMaterials {
   outputQuantity: number;
   outputUnit: string;
   items: BOMItem[];
+  technicalSpecs?: BOMTechnicalSpecs;
   totalCost?: number;
   isDefault?: boolean;
   status: 'active' | 'inactive';
