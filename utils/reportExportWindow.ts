@@ -29,14 +29,14 @@ function sanitizeFileName(name: string): string {
 export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions = {}): string {
   const title = options.title || 'تقرير مالي';
   const safeFileName = sanitizeFileName(options.fileName || title);
-  const scale = options.scale || 3;
+  const scale = options.scale || 2.5;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const safeTitleHtml = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   const injectedStyles = `
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" crossorigin="anonymous">
     <style data-report-export-styles="true">
       *, *::before, *::after {
         box-sizing: border-box;
@@ -178,8 +178,16 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
   `;
 
   const exportScript = `
-    <script src="${origin}/html-to-image.js"></script>
+    <script async src="${origin}/html-to-image.js"></script>
     <script>
+      function waitReportFonts(ms) {
+        if (!document.fonts || !document.fonts.ready) return Promise.resolve();
+        return Promise.race([
+          document.fonts.ready.catch(function () {}),
+          new Promise(function (resolve) { setTimeout(resolve, ms || 1000); })
+        ]);
+      }
+
       function closeReportPreview() {
         if (window.self !== window.top && window.parent) {
           window.parent.postMessage({ type: 'erp:close-report-preview' }, '*');
@@ -206,11 +214,7 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
           btn.innerHTML = '<span>⏳</span><span>جاري تجهيز الصورة...</span>';
         }
 
-        var fontsReady = (document.fonts && document.fonts.ready)
-          ? document.fonts.ready
-          : Promise.resolve();
-
-        fontsReady.then(function () {
+        waitReportFonts(1000).then(function () {
           setTimeout(function () {
             var captureOpts = {
               pixelRatio: ${scale},
@@ -224,18 +228,35 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
               }
             };
 
-            var capturePromise = format === 'jpeg'
-              ? htmlToImage.toJpeg(area, Object.assign({}, captureOpts, { quality: 0.98 }))
-              : htmlToImage.toPng(area, captureOpts);
-
-            capturePromise.then(function (dataUrl) {
+            var downloadBlob = function (blob) {
+              var url = URL.createObjectURL(blob);
               var a = document.createElement('a');
               a.download = ${JSON.stringify(safeFileName)} + '.' + format;
-              a.href = dataUrl;
+              a.href = url;
               document.body.appendChild(a);
               a.click();
               document.body.removeChild(a);
+              setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+            };
 
+            var capturePromise = (format === 'png' && typeof htmlToImage.toBlob === 'function')
+              ? htmlToImage.toBlob(area, captureOpts).then(function (blob) {
+                  if (!blob) throw new Error('صورة فارغة');
+                  downloadBlob(blob);
+                })
+              : (format === 'jpeg'
+                  ? htmlToImage.toJpeg(area, Object.assign({}, captureOpts, { quality: 0.94 }))
+                  : htmlToImage.toPng(area, captureOpts)
+                ).then(function (dataUrl) {
+                  var a = document.createElement('a');
+                  a.download = ${JSON.stringify(safeFileName)} + '.' + format;
+                  a.href = dataUrl;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                });
+
+            capturePromise.then(function () {
               if (btn) {
                 btn.innerHTML = '<span>✓</span><span>تم الحفظ</span>';
                 setTimeout(function () {
@@ -251,7 +272,7 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
                 btn.disabled = false;
               }
             });
-          }, 180);
+          }, 80);
         });
       }
 
