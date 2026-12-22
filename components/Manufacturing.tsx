@@ -391,7 +391,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     const plannedQty = Number(orderForm.plannedQuantity || 1);
     const bomItems = bom.items.map(i => {
       const p = products.find(x => x.id === i.productId);
-      const qty = i.quantity * plannedQty;
+      const qty = Math.round(((i.quantity * plannedQty) + Number.EPSILON) * 1000) / 1000;
       const uc = p?.costPrice || i.unitCost || 0;
       return { ...i, quantity: qty, unitCost: uc, totalCost: qty * uc };
     });
@@ -442,7 +442,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     if (bom) {
       const bomItems = bom.items.map(i => {
         const p = products.find(x => x.id === i.productId);
-        const newQty = i.quantity * validQty;
+        const newQty = Math.round(((i.quantity * validQty) + Number.EPSILON) * 1000) / 1000;
         const uc = p?.costPrice || i.unitCost || 0;
         return { ...i, quantity: newQty, unitCost: uc, totalCost: newQty * uc };
       });
@@ -459,7 +459,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       const oldQty = orderForm.plannedQuantity || 1;
       const scale = validQty / oldQty;
       const bomItems = orderForm.bomItems.map(i => {
-        const newQty = i.quantity * scale;
+        const newQty = Math.round(((i.quantity * scale) + Number.EPSILON) * 1000) / 1000;
         const uc = i.unitCost || 0;
         return { ...i, quantity: newQty, totalCost: newQty * uc };
       });

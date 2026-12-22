@@ -344,7 +344,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                   <tr>
                     <td style="text-align:center;">${idx + 1}</td>
                     <td><strong>${item.productName}</strong></td>
-                    <td class="num">${item.quantity}</td>
+                    <td class="num">${(Math.round(((Number(item.quantity) || 0) + Number.EPSILON) * 1000) / 1000).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
                     <td style="text-align:center;">${item.unit}</td>
                     <td class="check-col">[ &nbsp; &nbsp; ]</td>
                   </tr>
