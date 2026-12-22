@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { ProductionOrderSpecs } from '../types.ts';
 import {
   DEFAULT_FLUTE_FACTORS,
@@ -23,6 +23,19 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
     ...createDefaultOrderSpecs(defaultCartonName),
     ...(specs || {}),
   };
+
+  useEffect(() => {
+    if (specs) {
+      const recalced = recalculateOrderSpecs(s, plannedQuantity);
+      if (
+        recalced.sheetsRequired !== s.sheetsRequired ||
+        recalced.starchKg !== s.starchKg ||
+        recalced.laminatorGlueKg !== s.laminatorGlueKg
+      ) {
+        onChange(recalced);
+      }
+    }
+  }, [plannedQuantity]);
 
   const updateAndRecalc = (patch: Partial<ProductionOrderSpecs>, autoCalc = true) => {
     const merged: ProductionOrderSpecs = { ...s, ...patch };
@@ -250,8 +263,8 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
             <div className="font-bold text-gray-800">🥣 خلطة النشا (الكوروجيتور)</div>
             <div className="flex items-center gap-2">
               <div>
-                <label className="text-[10px] text-gray-500 block">جم/م²</label>
-                <input type="number" step="any" value={s.starchRateGsm || 0} onChange={(e) => updateAndRecalc({ starchRateGsm: parseFloat(e.target.value) || 0 })} className="w-16 p-1 border rounded text-center font-bold" />
+                <label className="text-[10px] text-gray-500 block">كجم/طن (فلوت+ظهر)</label>
+                <input type="number" step="any" value={s.starchKgPerTon ?? 20} onChange={(e) => updateAndRecalc({ starchKgPerTon: parseFloat(e.target.value) || 0 })} className="w-20 p-1 border rounded text-center font-bold" />
               </div>
               <div>
                 <label className="text-[10px] text-blue-700 font-bold block">الكمية (كجم)</label>
@@ -273,8 +286,8 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
             {s.hasLaminator && (
               <div className="flex items-center gap-2">
                 <div>
-                  <label className="text-[10px] text-gray-500 block">جم/م²</label>
-                  <input type="number" step="any" value={s.laminatorGlueRateGsm || 0} onChange={(e) => updateAndRecalc({ laminatorGlueRateGsm: parseFloat(e.target.value) || 0 })} className="w-16 p-1 border rounded text-center font-bold" />
+                  <label className="text-[10px] text-gray-500 block">كجم/طن (فلوت+ظهر)</label>
+                  <input type="number" step="any" value={s.glueKgPerTon ?? 200} onChange={(e) => updateAndRecalc({ glueKgPerTon: parseFloat(e.target.value) || 0 })} className="w-20 p-1 border rounded text-center font-bold" />
                 </div>
                 <div>
                   <label className="text-[10px] text-indigo-700 font-bold block">غراء (كجم)</label>

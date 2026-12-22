@@ -417,6 +417,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outerTestGsm: ts.outerTestGsm || 0,
         fluteGsm: ts.flute1Gsm || 0,
         innerLinerGsm: ts.backLinerGsm || 0,
+        starchKgPerTon: ts.starchKgPerTon ?? 20,
+        glueKgPerTon: ts.glueKgPerTon ?? 200,
         hasLaminator: ts.hasLaminator,
       }, plannedQty);
     }
@@ -445,7 +447,13 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         return { ...i, quantity: newQty, unitCost: uc, totalCost: newQty * uc };
       });
       const rawCost = bomItems.reduce((s, i) => s + (i.totalCost || 0), 0);
-      setOrderForm(p => ({ ...p, plannedQuantity: validQty, bomItems, rawMaterialCost: rawCost }));
+      setOrderForm(p => ({
+        ...p,
+        plannedQuantity: validQty,
+        bomItems,
+        rawMaterialCost: rawCost,
+        orderSpecs: p.orderSpecs ? recalculateOrderSpecs(p.orderSpecs, validQty) : p.orderSpecs,
+      }));
     } else if (orderForm.bomItems && orderForm.bomItems.length > 0) {
       // Scale existing items proportionally
       const oldQty = orderForm.plannedQuantity || 1;
@@ -456,9 +464,19 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         return { ...i, quantity: newQty, totalCost: newQty * uc };
       });
       const rawCost = bomItems.reduce((s, i) => s + (i.totalCost || 0), 0);
-      setOrderForm(p => ({ ...p, plannedQuantity: validQty, bomItems, rawMaterialCost: rawCost }));
+      setOrderForm(p => ({
+        ...p,
+        plannedQuantity: validQty,
+        bomItems,
+        rawMaterialCost: rawCost,
+        orderSpecs: p.orderSpecs ? recalculateOrderSpecs(p.orderSpecs, validQty) : p.orderSpecs,
+      }));
     } else {
-      setOrderForm(p => ({ ...p, plannedQuantity: validQty }));
+      setOrderForm(p => ({
+        ...p,
+        plannedQuantity: validQty,
+        orderSpecs: p.orderSpecs ? recalculateOrderSpecs(p.orderSpecs, validQty) : p.orderSpecs,
+      }));
     }
   };
 
@@ -2741,34 +2759,34 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           <div className="flex justify-between"><span className="text-gray-500">اسم الكرتونة:</span><span className="font-bold">{sp.cartonName || viewingOrder.outputProductName || viewingOrder.name}</span></div>
                           <div className="flex justify-between"><span className="text-gray-500">الكمية المطلوبة:</span><span className="font-black text-indigo-700">{viewingOrder.plannedQuantity} كرتونة</span></div>
                           <div className="flex justify-between"><span className="text-gray-500">المقاس (ط × ع × ار):</span><span className="font-bold">{sp.lengthCm} × {sp.widthCm} × {sp.heightCm} سم</span></div>
-                          <div className="flex justify-between"><span className="text-gray-500">مساحة العمل (الشيت):</span><span className="font-bold">{sp.blankWidthCm} × {sp.blankLengthCm} سم ({sp.blankAreaM2} م²/كرتونة)</span></div>
+                          <div className="flex justify-between"><span className="text-gray-500">مساحة العمل (الشيت):</span><span className="font-bold">{sp.blankWidthCm || 0} × {sp.blankLengthCm || 0} سم</span></div>
                         </div>
 
                         <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-4 space-y-2">
                           <h5 className="font-black text-amber-900 border-b border-amber-200 pb-1.5">2️⃣ مرحلة خط الكوروجيتور (الشيت والورق)</h5>
-                          <div className="flex justify-between"><span className="text-gray-600">مقاس شيت الكوروجيتور:</span><span className="font-bold">{sp.corrugatorSheetWidthCm} × {sp.corrugatorSheetLengthCm} سم ({sp.corrugatorSheetCount} شيت)</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">مقاس شيت الكوروجيتور:</span><span className="font-bold">{sp.corrugatorSheetWidthCm || 0} × {sp.corrugatorSheetLengthCm || 0} سم ({sp.sheetsRequired || 0} شيت)</span></div>
                           <div className="flex justify-between"><span className="text-gray-600">نوع الفلوت:</span><span className="font-bold">{sp.fluteType} (معامل {sp.fluteTakeUpFactor})</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">التيست لاينر الخارجي ({sp.outerTestLinerGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.outerTestLinerKg} كجم</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">الفلوت المضلع ({sp.flutingGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.flutingKg} كجم</span></div>
-                          {sp.innerLinerGsm > 0 && (
-                            <div className="flex justify-between"><span className="text-gray-600">البطانة الداخلية ({sp.innerLinerGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.innerLinerKg} كجم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">التيست لاينر الخارجي ({sp.outerTestGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.outerTestKg || 0} كجم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">الفلوت المضلع ({sp.fluteGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.fluteKg || 0} كجم</span></div>
+                          {(sp.innerLinerGsm || 0) > 0 && (
+                            <div className="flex justify-between"><span className="text-gray-600">البطانة الداخلية ({sp.innerLinerGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.innerLinerKg || 0} كجم</span></div>
                           )}
-                          <div className="flex justify-between"><span className="text-gray-600">خلطة النشا ({sp.starchRateGsm} جم/م²):</span><span className="font-black text-amber-900">{sp.starchMixKg} كجم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">خلطة النشا ({sp.starchKgPerTon ?? 20} كجم/طن):</span><span className="font-black text-amber-900">{sp.starchKg || 0} كجم</span></div>
                         </div>
 
                         <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-2">
                           <h5 className="font-black text-blue-900 border-b border-blue-200 pb-1.5">3️⃣ مرحلة الدمج واللامينيتور</h5>
-                          <div className="flex justify-between"><span className="text-gray-600">نوع التغطية / الدمج:</span><span className="font-bold">{sp.laminatorTopLayerType || 'بدون'}</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">معدل الغراء:</span><span className="font-bold">{sp.laminatorGlueRateGsm} جم/م²</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الغراء المطلوب:</span><span className="font-black text-blue-900">{sp.laminatorGlueKg} كجم</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">حالة الدمج / اللامينيتور:</span><span className="font-bold">{sp.hasLaminator ? 'مفعّل' : 'بدون'}</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">معدل الغراء:</span><span className="font-bold">{sp.glueKgPerTon ?? 200} كجم/طن (فلوت + ظهر)</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الغراء المطلوب:</span><span className="font-black text-blue-900">{sp.laminatorGlueKg || 0} كجم</span></div>
                         </div>
 
                         <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-4 space-y-2">
                           <h5 className="font-black text-emerald-900 border-b border-emerald-200 pb-1.5">4️⃣ مرحلة التقفيل والتدبيس والربط</h5>
-                          <div className="flex justify-between"><span className="text-gray-600">دبابيس الكرتونة الواحدة:</span><span className="font-bold">{sp.staplesPerCarton} دبوس</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الدبابيس:</span><span className="font-black text-emerald-900">{sp.totalStaples} دبوس</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">عدد الكراتين بالربطة:</span><span className="font-bold">{sp.cartonsPerBundle} كرتونة ({sp.bundleWrapCount} لفة)</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الربطات:</span><span className="font-black text-emerald-900">{sp.totalBundles} ربطة</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">دبابيس الكرتونة الواحدة:</span><span className="font-bold">{sp.staplesPerCarton || 0} دبوس</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الدبابيس:</span><span className="font-black text-emerald-900">{sp.totalStaples || 0} دبوس</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">عدد الكراتين بالربطة:</span><span className="font-bold">{sp.cartonsPerBundle || 0} كرتونة</span></div>
+                          <div className="flex justify-between"><span className="text-gray-600">إجمالي الربطات:</span><span className="font-black text-emerald-900">{sp.totalBundles || 0} ربطة</span></div>
                         </div>
                       </div>
                     );

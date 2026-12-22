@@ -730,9 +730,11 @@ export interface ProductionOrderSpecs {
   innerLinerGsm?: number;
   innerLinerKg?: number;
   starchRateGsm?: number;
+  starchKgPerTon?: number;
   starchKg?: number;
   hasLaminator?: boolean;
   laminatorGlueRateGsm?: number;
+  glueKgPerTon?: number;
   laminatorGlueKg?: number;
   finishingMethod?: 'staple' | 'glue' | 'both';
   staplesPerCarton?: number;

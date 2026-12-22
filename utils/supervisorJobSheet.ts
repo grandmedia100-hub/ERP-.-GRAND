@@ -35,9 +35,11 @@ export function createDefaultOrderSpecs(cartonName = ''): ProductionOrderSpecs {
     innerLinerGsm: 125,
     innerLinerKg: 0,
     starchRateGsm: 15,
+    starchKgPerTon: 20,
     starchKg: 0,
     hasLaminator: false,
     laminatorGlueRateGsm: 18,
+    glueKgPerTon: 200,
     laminatorGlueKg: 0,
     finishingMethod: 'staple',
     staplesPerCarton: 4,
@@ -73,14 +75,20 @@ export function recalculateOrderSpecs(
   const outerGsm = Number(specs.outerTestGsm) || 0;
   const fluteGsm = Number(specs.fluteGsm) || 0;
   const innerGsm = Number(specs.innerLinerGsm) || 0;
-  const starchGsm = Number(specs.starchRateGsm) || 0;
-  const glueGsm = specs.hasLaminator ? (Number(specs.laminatorGlueRateGsm) || 0) : 0;
+  const starchKgPerTon = specs.starchKgPerTon !== undefined ? (Number(specs.starchKgPerTon) || 0) : 20;
+  const glueKgPerTon = specs.hasLaminator
+    ? (specs.glueKgPerTon !== undefined ? (Number(specs.glueKgPerTon) || 0) : 200)
+    : 0;
 
   const outerTestKg = totalAreaM2 > 0 ? r2((totalAreaM2 * outerGsm) / 1000) : 0;
   const fluteKg = totalAreaM2 > 0 ? r2((totalAreaM2 * fluteGsm * takeUp) / 1000) : 0;
   const innerLinerKg = totalAreaM2 > 0 ? r2((totalAreaM2 * innerGsm) / 1000) : 0;
-  const starchKg = totalAreaM2 > 0 ? r2((totalAreaM2 * starchGsm) / 1000) : 0;
-  const laminatorGlueKg = totalAreaM2 > 0 && specs.hasLaminator ? r2((totalAreaM2 * glueGsm) / 1000) : 0;
+  // Single Facer basis: Flute + Inner/Back Liner (changes whenever Flute or Inner GSM changes)
+  const singleFacerBaseKg = fluteKg + innerLinerKg;
+  const starchKg = singleFacerBaseKg > 0 ? r2(singleFacerBaseKg * (starchKgPerTon / 1000)) : 0;
+  const laminatorGlueKg = singleFacerBaseKg > 0 && specs.hasLaminator
+    ? r2(singleFacerBaseKg * (glueKgPerTon / 1000))
+    : 0;
 
   const staplesPerCarton = specs.finishingMethod === 'glue' ? 0 : Math.max(0, Number(specs.staplesPerCarton) || 0);
   const totalStaples = Math.ceil(qty * staplesPerCarton);
@@ -250,7 +258,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                 </tr>` : ''}
                 <tr>
                   <td><strong>خلطة النشا (غراء الكوروجيتور)</strong></td>
-                  <td>معدل الاستهلاك: ${s.starchRateGsm || 0} جم/م²</td>
+                  <td>ثابت: ${s.starchKgPerTon ?? 20} كجم/طن (فلوت + ظهر)</td>
                   <td class="num">${(Number(s.starchKg) || 0).toLocaleString('en-US')} كجم</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
                 </tr>
@@ -271,7 +279,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
               <tbody>
                 <tr>
                   <td><strong>غراء الدمج / اللامينيتور</strong></td>
-                  <td>معدل الاستهلاك: ${s.laminatorGlueRateGsm || 0} جم/م²</td>
+                  <td>ثابت: ${s.glueKgPerTon ?? 200} كجم/طن (فلوت + ظهر)</td>
                   <td class="num">${(Number(s.laminatorGlueKg) || 0).toLocaleString('en-US')} كجم</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
                 </tr>
