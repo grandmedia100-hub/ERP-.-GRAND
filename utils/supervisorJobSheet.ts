@@ -288,13 +288,28 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
           </div>
         </div>` : ''}
 
-        <!-- Stage 3: Finishing & Bundling -->
+        <!-- Stage 3: Die-Cutting & Finishing & Bundling -->
         <div class="stage-card">
           <div class="stage-head finishing">
             <span>${s.hasLaminator ? '3️⃣' : '2️⃣'} مرحلة التكسير والتقفيل والتحزيم</span>
             <span>مساحة العمل: ${blankText}</span>
           </div>
           <div class="stage-body">
+            ${(s.dieCutProductSize || s.dieCutFormArea || s.dieCutFormCode || s.dieCutPiecesPerForm || s.dieCutFormPreviewDataUrl) ? `
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:8px 10px; margin-bottom:8px; background:#fff1f2; border:1px solid #fecdd3; border-radius:6px;">
+              <div style="flex:1; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px 14px; font-size:11px;">
+                <div><span style="color:#64748b;">مقاس المنتج (التكسير):</span> <strong>${s.dieCutProductSize || '—'}</strong></div>
+                <div><span style="color:#64748b;">مساحة الفورمة:</span> <strong>${s.dieCutFormArea || '—'}</strong></div>
+                <div><span style="color:#64748b;">رقم الفورمة:</span> <strong>${s.dieCutFormCode || '—'}</strong></div>
+                <div><span style="color:#64748b;">عدد القطع في الفورمة:</span> <strong>${s.dieCutPiecesPerForm ? `${s.dieCutPiecesPerForm} قطعة` : '—'}</strong></div>
+                ${s.dieCutFormFileName ? `<div style="grid-column:1 / -1;"><span style="color:#64748b;">ملف الفورمة:</span> <span style="font-weight:700;">${s.dieCutFormFileName}</span></div>` : ''}
+              </div>
+              ${s.dieCutFormPreviewDataUrl ? `
+              <div style="flex-shrink:0; text-align:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:4px;">
+                <img src="${s.dieCutFormPreviewDataUrl}" alt="شكل الفورمة" style="max-width:170px; max-height:115px; object-fit:contain; display:block;" />
+                <div style="font-size:9px; color:#475569; margin-top:2px; font-weight:700;">مراجعة شكل الفورمة</div>
+              </div>` : ''}
+            </div>` : ''}
             <table>
               <thead>
                 <tr>

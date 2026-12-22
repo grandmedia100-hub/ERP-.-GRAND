@@ -1,10 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { ProductionOrderSpecs } from '../types.ts';
 import {
   DEFAULT_FLUTE_FACTORS,
   createDefaultOrderSpecs,
   recalculateOrderSpecs,
 } from '../utils/supervisorJobSheet.ts';
+import { renderFileToMiniaturePreview } from '../utils/pdfThumbnail.ts';
 
 interface ManufacturingOrderSpecsSectionProps {
   specs: ProductionOrderSpecs | undefined;
@@ -22,6 +23,26 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
   const s: ProductionOrderSpecs = {
     ...createDefaultOrderSpecs(defaultCartonName),
     ...(specs || {}),
+  };
+  const [isProcessingForm, setIsProcessingForm] = useState(false);
+
+  const handleDieCutFormUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsProcessingForm(true);
+    try {
+      const res = await renderFileToMiniaturePreview(file);
+      if (res.error) {
+        alert(res.error);
+      }
+      updateAndRecalc({
+        dieCutFormFileName: res.fileName,
+        dieCutFormPreviewDataUrl: res.previewDataUrl || s.dieCutFormPreviewDataUrl,
+      }, false);
+    } finally {
+      setIsProcessingForm(false);
+      e.target.value = '';
+    }
   };
 
   useEffect(() => {
@@ -274,6 +295,100 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* 2.5. Die-Cutting Stage (مرحلة التكسير) */}
+      <div className="bg-rose-50/50 border border-rose-200 rounded-xl p-3.5 space-y-3">
+        <div className="font-bold text-rose-950 border-b border-rose-200 pb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <span>🔪 مرحلة التكسير (بيانات الفورمة والمقاس)</span>
+          <span className="text-[11px] font-medium text-rose-700">تظهر في كارت تشغيل المشرف مع معاينة مصغرة لشكل الفورمة</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">مقاس المنتج (في التكسير)</label>
+            <input
+              type="text"
+              value={s.dieCutProductSize || ''}
+              onChange={(e) => updateAndRecalc({ dieCutProductSize: e.target.value }, false)}
+              placeholder="مثال: 32 × 23 × 17 سم"
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">مساحة الفورمة</label>
+            <input
+              type="text"
+              value={s.dieCutFormArea || ''}
+              onChange={(e) => updateAndRecalc({ dieCutFormArea: e.target.value }, false)}
+              placeholder="مثال: 85 × 59 سم"
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">رقم الفورمة</label>
+            <input
+              type="text"
+              value={s.dieCutFormCode || ''}
+              onChange={(e) => updateAndRecalc({ dieCutFormCode: e.target.value }, false)}
+              placeholder="مثال: F-104"
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">عدد القطع في الفورمة</label>
+            <input
+              type="number"
+              min="1"
+              value={s.dieCutPiecesPerForm || ''}
+              onChange={(e) => updateAndRecalc({ dieCutPiecesPerForm: parseInt(e.target.value, 10) || 0 }, false)}
+              placeholder="مثال: 2"
+              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-center text-xs font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-rose-200 rounded-lg p-2.5">
+          <div className="space-y-1">
+            <label className="block font-bold text-gray-800 text-xs">
+              📎 إرفاق شكل الفورمة (ملف PDF أو صورة — يظهر مصغراً في كارت الطباعة لمراجعة الفني)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                <span>{isProcessingForm ? '⏳ جاري تحويل المعاينة...' : '📄 اختيار ملف PDF أو صورة'}</span>
+                <input
+                  type="file"
+                  accept="application/pdf,image/*"
+                  onChange={handleDieCutFormUpload}
+                  disabled={isProcessingForm}
+                  className="hidden"
+                />
+              </label>
+              {s.dieCutFormFileName && (
+                <span className="text-[11px] font-bold text-gray-600">{s.dieCutFormFileName}</span>
+              )}
+              {(s.dieCutFormPreviewDataUrl || s.dieCutFormFileName) && (
+                <button
+                  type="button"
+                  onClick={() => updateAndRecalc({ dieCutFormFileName: '', dieCutFormPreviewDataUrl: '' }, false)}
+                  className="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 rounded text-[11px] font-bold"
+                >
+                  ✕ إزالة المرفق
+                </button>
+              )}
+            </div>
+          </div>
+
+          {s.dieCutFormPreviewDataUrl && (
+            <div className="border border-gray-200 rounded-lg p-1.5 bg-gray-50 flex flex-col items-center">
+              <img
+                src={s.dieCutFormPreviewDataUrl}
+                alt="معاينة مصغرة للفورمة"
+                className="max-w-[160px] max-h-[110px] object-contain rounded"
+              />
+              <span className="text-[10px] text-gray-500 mt-1 font-bold">معاينة مصغرة للفني</span>
+            </div>
+          )}
         </div>
       </div>
 

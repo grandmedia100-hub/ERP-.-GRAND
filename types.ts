@@ -741,6 +741,13 @@ export interface ProductionOrderSpecs {
   totalStaples?: number;
   cartonsPerBundle?: number;
   totalBundles?: number;
+  // Die-cutting (مرحلة التكسير)
+  dieCutProductSize?: string;
+  dieCutFormArea?: string;
+  dieCutFormCode?: string;
+  dieCutPiecesPerForm?: number;
+  dieCutFormFileName?: string;
+  dieCutFormPreviewDataUrl?: string;
   supervisorNotes?: string;
 }
 

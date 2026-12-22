@@ -2799,7 +2799,20 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                         </div>
 
                         <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-4 space-y-2">
-                          <h5 className="font-black text-emerald-900 border-b border-emerald-200 pb-1.5">4️⃣ مرحلة التقفيل والتدبيس والربط</h5>
+                          <h5 className="font-black text-emerald-900 border-b border-emerald-200 pb-1.5">4️⃣ مرحلة التكسير والتقفيل والتدبيس والربط</h5>
+                          {(sp.dieCutProductSize || sp.dieCutFormArea || sp.dieCutFormCode || sp.dieCutPiecesPerForm) && (
+                            <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-2.5 space-y-1 mb-2">
+                              <div className="flex justify-between"><span className="text-gray-600">مقاس المنتج (التكسير):</span><span className="font-bold">{sp.dieCutProductSize || '—'}</span></div>
+                              <div className="flex justify-between"><span className="text-gray-600">مساحة الفورمة:</span><span className="font-bold">{sp.dieCutFormArea || '—'}</span></div>
+                              <div className="flex justify-between"><span className="text-gray-600">رقم الفورمة:</span><span className="font-bold">{sp.dieCutFormCode || '—'}</span></div>
+                              <div className="flex justify-between"><span className="text-gray-600">عدد القطع في الفورمة:</span><span className="font-bold">{sp.dieCutPiecesPerForm ? `${sp.dieCutPiecesPerForm} قطعة` : '—'}</span></div>
+                              {sp.dieCutFormPreviewDataUrl && (
+                                <div className="pt-1.5 flex justify-center">
+                                  <img src={sp.dieCutFormPreviewDataUrl} alt="معاينة الفورمة" className="max-w-[160px] max-h-[110px] object-contain border border-rose-200 rounded bg-white p-1" />
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className="flex justify-between"><span className="text-gray-600">دبابيس الكرتونة الواحدة:</span><span className="font-bold">{sp.staplesPerCarton || 0} دبوس</span></div>
                           <div className="flex justify-between"><span className="text-gray-600">إجمالي الدبابيس:</span><span className="font-black text-emerald-900">{sp.totalStaples || 0} دبوس</span></div>
                           <div className="flex justify-between"><span className="text-gray-600">عدد الكراتين بالربطة:</span><span className="font-bold">{sp.cartonsPerBundle || 0} كرتونة</span></div>
