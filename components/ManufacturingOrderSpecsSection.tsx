@@ -42,24 +42,6 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
     onChange(autoCalc ? recalculateOrderSpecs(merged, plannedQuantity) : merged);
   };
 
-  const handleCalcBlankFromRSC = () => {
-    const l = Number(s.lengthCm) || 0;
-    const w = Number(s.widthCm) || 0;
-    const h = Number(s.heightCm) || 0;
-    if (l <= 0 || w <= 0 || h <= 0) {
-      alert('يرجى إدخال الطول والعرض والارتفاع أولاً لحساب مساحة العمل.');
-      return;
-    }
-    const blankLengthCm = Math.round((2 * (l + w) + 5) * 10) / 10;
-    const blankWidthCm = Math.round((w + h) * 10) / 10;
-    updateAndRecalc({
-      blankLengthCm,
-      blankWidthCm,
-      corrugatorSheetLengthCm: s.corrugatorSheetLengthCm || blankLengthCm,
-      corrugatorSheetWidthCm: s.corrugatorSheetWidthCm || blankWidthCm,
-    });
-  };
-
   return (
     <div className="space-y-4 text-xs">
       {/* Top Banner */}
@@ -85,15 +67,11 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
 
       {/* 1. Carton Identity & Dimensions */}
       <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-3">
-        <div className="font-bold text-gray-800 border-b border-gray-200 pb-1.5 flex items-center justify-between">
+        <div className="font-bold text-gray-800 border-b border-gray-200 pb-1.5 flex flex-wrap items-center justify-between gap-2">
           <span>1️⃣ بيانات الكرتونة والمقاسات</span>
-          <button
-            type="button"
-            onClick={handleCalcBlankFromRSC}
-            className="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg font-bold"
-          >
-            🧮 حساب مساحة العمل تلقائياً (RSC)
-          </button>
+          <span className="text-[11px] font-medium text-gray-500">
+            مقاس الكرتونة (طول × عرض × ارتفاع) يظهر كبيان للمشرف فقط دون التأثير على مساحة العمل أو مقاس الشيت
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
