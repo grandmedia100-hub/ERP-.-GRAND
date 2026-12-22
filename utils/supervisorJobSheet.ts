@@ -208,7 +208,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
         <div class="info-grid">
           <div class="info-item"><span class="lbl">اسم الكرتونة / الصنف</span><span class="val">${cartonTitle}</span></div>
           <div class="info-item"><span class="lbl">الكمية المطلوبة للإنتاج</span><span class="val qty-highlight">${(Number(order.plannedQuantity) || 0).toLocaleString('en-US')} كرتونة</span></div>
-          <div class="info-item"><span class="lbl">العميل / الجهة</span><span class="val">${order.customerName || 'مخزون داخلي'}</span></div>
+          <div class="info-item"><span class="lbl">الشركة / المنتج التابع له</span><span class="val">${order.outputProductName || compName}</span></div>
           <div class="info-item"><span class="lbl">نوع العلبة والطبقات</span><span class="val">${s.boxType || 'كرتونة عادية'} (${s.layersCount || 3} طبقات - فلوت ${s.fluteType || 'B'})</span></div>
           <div class="info-item"><span class="lbl">مقاس الكرتونة (طول × عرض × ارتفاع)</span><span class="val">${dimsText}</span></div>
           <div class="info-item"><span class="lbl">تاريخ التسليم المستهدف</span><span class="val">${order.toDate || order.fromDate || '—'}</span></div>
@@ -218,7 +218,10 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
         <div class="stage-card">
           <div class="stage-head corrugator">
             <span>1️⃣ مرحلة خط الكوروجيتور وإنتاج الشيت</span>
-            <span>مساحة العمل: ${blankText} | شيت الكوروجيتور: ${sheetText}</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span>مساحة العمل: <strong>${blankText}</strong></span>
+              <span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:5px;font-weight:900;font-size:14px;">شيت الكوروجيتور: ${sheetText}</span>
+            </span>
           </div>
           <div class="stage-body">
             <table>
@@ -233,7 +236,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
               <tbody>
                 <tr>
                   <td><strong>الشيتات المطلوبة من الكوروجيتور</strong></td>
-                  <td>مقاس الشيت: ${sheetText} • علب بالشيت: ${s.upsPerSheet || 1} • هالك: ${s.wastePercent ?? 3}%</td>
+                  <td>مقاس الشيت: <strong style="font-size:14px;font-weight:900;color:#0f172a;background:#fef9c3;padding:1px 6px;border-radius:4px;">${sheetText}</strong> • علب بالشيت: ${s.upsPerSheet || 1} • هالك: ${s.wastePercent ?? 3}%</td>
                   <td class="num">${(Number(s.sheetsRequired) || 0).toLocaleString('en-US')} شيت</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
                 </tr>
@@ -351,6 +354,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                   <th>اسم الخامة</th>
                   <th style="text-align:center;">الكمية المطلوبة</th>
                   <th style="text-align:center;">الوحدة</th>
+                  <th style="text-align:center;width:130px;">الكمية المصروفة فعلياً</th>
                   <th class="check-col">تم الصرف [✓]</th>
                 </tr>
               </thead>
@@ -361,6 +365,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                     <td><strong>${item.productName}</strong></td>
                     <td class="num">${(Math.round(((Number(item.quantity) || 0) + Number.EPSILON) * 1000) / 1000).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
                     <td style="text-align:center;">${item.unit}</td>
+                    <td style="text-align:center;color:#94a3b8;font-family:monospace;">[ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ]</td>
                     <td class="check-col">[ &nbsp; &nbsp; ]</td>
                   </tr>
                 `).join('')}

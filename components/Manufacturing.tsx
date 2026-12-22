@@ -344,7 +344,12 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [orderSubTab, setOrderSubTab] = useState<'materials' | 'specs' | 'expenses' | 'operations' | 'scraps'>('materials');
 
   const handleExportSupervisorSheet = (order: ProductionOrder) => {
-    const html = buildSupervisorJobSheetHtml(order);
+    let companyInfo: any = undefined;
+    try {
+      const raw = localStorage.getItem('companyInfo');
+      if (raw) companyInfo = JSON.parse(raw);
+    } catch {}
+    const html = buildSupervisorJobSheetHtml(order, companyInfo);
     const win = openReportExportWindow(html, {
       title: `كارت تشغيل المشرف - ${order.code}`,
       fileName: `كارت_تشغيل_${order.code}`,
