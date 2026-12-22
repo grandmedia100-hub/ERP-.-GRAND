@@ -10,6 +10,9 @@ import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalcu
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
 
+const round3 = (n: number) => Math.round(((Number(n) || 0) + Number.EPSILON) * 1000) / 1000;
+const round4 = (n: number) => Math.round(((Number(n) || 0) + Number.EPSILON) * 10000) / 10000;
+
 interface ManufacturingProps {
   products: Product[];
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
@@ -193,7 +196,12 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
 
   const handleEditBOM = (bom: BillOfMaterials) => {
     setEditingBOMId(bom.id);
-    setBomForm({ ...bom });
+    const cleanedItems = (bom.items || []).map(i => {
+      const q = round4(i.quantity);
+      const uc = i.unitCost || 0;
+      return { ...i, quantity: q, totalCost: round3(q * uc) };
+    });
+    setBomForm({ ...bom, items: cleanedItems });
     setShowBOMModal(true);
   };
 
@@ -663,7 +671,16 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       return alert('لا يمكن تعديل أمر تصنيع تم تنفيذه وترحيله مسبقاً. يمكنك إلغاء الترحيل أولاً لإعادة التعديل.');
     }
     setEditingOrderId(order.id);
-    setOrderForm({ ...order });
+    const cleanedItems = (order.bomItems || []).map(i => {
+      const q = round3(i.quantity);
+      const uc = i.unitCost || 0;
+      return { ...i, quantity: q, totalCost: round3(q * uc) };
+    });
+    setOrderForm({
+      ...order,
+      bomItems: cleanedItems,
+      rawMaterialCost: cleanedItems.reduce((s, i) => s + (i.totalCost || 0), 0),
+    });
     setShowOrderModal(true);
   };
 
@@ -1605,7 +1622,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                                 min="0.001"
                                 step="any"
                                 className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold text-xs"
-                                value={item.quantity}
+                                value={round4(item.quantity)}
                                 onChange={e => handleBOMItemChange(idx, 'quantity', e.target.value)}
                               />
                             </td>
@@ -1781,7 +1798,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           <tr key={idx} className="hover:bg-gray-50">
                             <td className="p-3 text-gray-400 font-bold">{idx + 1}</td>
                             <td className="p-3 font-bold text-gray-800">{item.productName || rawProd?.name}</td>
-                            <td className="p-3 font-bold text-blue-700">{item.quantity}</td>
+                            <td className="p-3 font-bold text-blue-700">{round3(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
                             <td className="p-3 text-gray-600">{item.unit || rawProd?.unit}</td>
                             <td className="p-3 text-gray-700">{(item.unitCost || rawProd?.costPrice || 0).toFixed(2)}</td>
                             <td className="p-3 font-bold text-emerald-700">{(item.totalCost || (item.quantity * (item.unitCost || 0))).toFixed(2)} ج.م</td>
@@ -2072,7 +2089,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                                       min="0.001"
                                       step="any"
                                       className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold text-xs"
-                                      value={item.quantity}
+                                      value={round3(item.quantity)}
                                       onChange={e => handleOrderMaterialChange(idx, 'quantity', e.target.value)}
                                     />
                                   </td>
@@ -2624,7 +2641,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           <tr key={idx} className="hover:bg-gray-50">
                             <td className="p-3 text-gray-400 font-bold">{idx + 1}</td>
                             <td className="p-3 font-bold text-gray-800">{item.productName}</td>
-                            <td className="p-3 font-bold text-blue-700">{item.quantity}</td>
+                            <td className="p-3 font-bold text-blue-700">{round3(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
                             <td className="p-3 text-gray-600">{item.unit}</td>
                             <td className="p-3 text-gray-700">{(item.unitCost || 0).toFixed(2)}</td>
                             <td className="p-3 font-bold text-emerald-700">{(item.totalCost || 0).toFixed(2)} ج.م</td>
