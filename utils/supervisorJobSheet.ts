@@ -295,45 +295,45 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
         <div class="stage-card">
           <div class="stage-head finishing">
             <span>${s.hasLaminator ? '3️⃣' : '2️⃣'} مرحلة التكسير والتقفيل والتحزيم</span>
-            <span>مساحة العمل: ${blankText}</span>
+            <span style="font-size:13.5px;font-weight:900;">مساحة العمل: ${blankText}</span>
           </div>
-          <div class="stage-body">
+          <div class="stage-body" style="padding:8px 10px;">
             ${(s.dieCutProductSize || s.dieCutFormArea || s.dieCutFormCode || s.dieCutPiecesPerForm || s.dieCutFormPreviewDataUrl) ? `
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:8px 10px; margin-bottom:8px; background:#fff1f2; border:1px solid #fecdd3; border-radius:6px;">
-              <div style="flex:1; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px 14px; font-size:11px;">
-                <div><span style="color:#64748b;">مقاس المنتج (التكسير):</span> <strong>${s.dieCutProductSize || '—'}</strong></div>
-                <div><span style="color:#64748b;">مساحة الفورمة:</span> <strong>${s.dieCutFormArea || '—'}</strong></div>
-                <div><span style="color:#64748b;">رقم الفورمة:</span> <strong>${s.dieCutFormCode || '—'}</strong></div>
-                <div><span style="color:#64748b;">عدد القطع في الفورمة:</span> <strong>${s.dieCutPiecesPerForm && String(s.dieCutPiecesPerForm).trim() ? (/^\d+$/.test(String(s.dieCutPiecesPerForm).trim()) ? `${s.dieCutPiecesPerForm} قطعة` : s.dieCutPiecesPerForm) : '—'}</strong></div>
-                ${s.dieCutFormFileName ? `<div style="grid-column:1 / -1;"><span style="color:#64748b;">ملف الفورمة:</span> <span style="font-weight:700;">${s.dieCutFormFileName}</span></div>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 10px; margin-bottom:7px; background:#fff1f2; border:1px solid #fecdd3; border-radius:6px;">
+              <div style="flex:1; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px 14px; font-size:13.5px; line-height:1.45;">
+                <div><span style="color:#475569;font-weight:700;">مقاس المنتج (التكسير):</span> <strong style="font-size:14.5px;font-weight:900;color:#0f172a;">${s.dieCutProductSize || '—'}</strong></div>
+                <div><span style="color:#475569;font-weight:700;">مساحة الفورمة:</span> <strong style="font-size:14.5px;font-weight:900;color:#0f172a;">${s.dieCutFormArea || '—'}</strong></div>
+                <div><span style="color:#475569;font-weight:700;">رقم الفورمة:</span> <strong style="font-size:14.5px;font-weight:900;color:#0f172a;">${s.dieCutFormCode || '—'}</strong></div>
+                <div><span style="color:#475569;font-weight:700;">عدد القطع في الفورمة:</span> <strong style="font-size:14.5px;font-weight:900;color:#0f172a;">${s.dieCutPiecesPerForm && String(s.dieCutPiecesPerForm).trim() ? (/^\d+$/.test(String(s.dieCutPiecesPerForm).trim()) ? `${s.dieCutPiecesPerForm} قطعة` : s.dieCutPiecesPerForm) : '—'}</strong></div>
+                ${s.dieCutFormFileName ? `<div style="grid-column:1 / -1;font-size:12px;"><span style="color:#475569;font-weight:700;">ملف الفورمة:</span> <span style="font-weight:800;color:#0f172a;">${s.dieCutFormFileName}</span></div>` : ''}
               </div>
               ${s.dieCutFormPreviewDataUrl ? `
-              <div style="flex-shrink:0; text-align:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:4px;">
-                <img src="${s.dieCutFormPreviewDataUrl}" alt="شكل الفورمة" style="max-width:170px; max-height:115px; object-fit:contain; display:block;" />
-                <div style="font-size:9px; color:#475569; margin-top:2px; font-weight:700;">مراجعة شكل الفورمة</div>
+              <div style="flex-shrink:0; text-align:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:3px;">
+                <img src="${s.dieCutFormPreviewDataUrl}" alt="شكل الفورمة" style="max-width:165px; max-height:110px; object-fit:contain; display:block;" />
+                <div style="font-size:9.5px; color:#334155; margin-top:2px; font-weight:800;">مراجعة شكل الفورمة</div>
               </div>` : ''}
             </div>` : ''}
-            <table>
+            <table style="font-size:13px;">
               <thead>
                 <tr>
-                  <th>البيان</th>
-                  <th>المعدل لكل كرتونة / ربطة</th>
-                  <th style="text-align:center;">الإجمالي المطلوب للأوردر</th>
-                  <th class="check-col">تم التنفيذ [✓]</th>
+                  <th style="padding:5px 8px;">البيان</th>
+                  <th style="padding:5px 8px;">المعدل لكل كرتونة / ربطة</th>
+                  <th style="padding:5px 8px;text-align:center;">الإجمالي المطلوب للأوردر</th>
+                  <th class="check-col" style="padding:5px 8px;">تم التنفيذ [✓]</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>التقفيل (${finishingLabel})</strong></td>
-                  <td>${s.finishingMethod === 'glue' ? 'تقفيل بالغراء' : `${s.staplesPerCarton || 0} دبوس / كرتونة`}</td>
-                  <td class="num">${s.finishingMethod === 'glue' ? 'حسب التشغيل' : `${(Number(s.totalStaples) || 0).toLocaleString('en-US')} دبوس`}</td>
-                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                  <td style="padding:5px 8px;"><strong style="font-size:13.5px;">التقفيل (${finishingLabel})</strong></td>
+                  <td style="padding:5px 8px;font-weight:700;">${s.finishingMethod === 'glue' ? 'تقفيل بالغراء' : `${s.staplesPerCarton || 0} دبوس / كرتونة`}</td>
+                  <td class="num" style="padding:5px 8px;font-size:14.5px;font-weight:900;">${s.finishingMethod === 'glue' ? 'حسب التشغيل' : `${(Number(s.totalStaples) || 0).toLocaleString('en-US')} دبوس`}</td>
+                  <td class="check-col" style="padding:5px 8px;">[ &nbsp; &nbsp; ]</td>
                 </tr>
                 <tr>
-                  <td><strong>التحزيم والربطات</strong></td>
-                  <td>${s.cartonsPerBundle || 0} كرتونة / ربطة</td>
-                  <td class="num">${(Number(s.totalBundles) || 0).toLocaleString('en-US')} ربطة</td>
-                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                  <td style="padding:5px 8px;"><strong style="font-size:13.5px;">التحزيم والربطات</strong></td>
+                  <td style="padding:5px 8px;font-weight:700;">${s.cartonsPerBundle || 0} كرتونة / ربطة</td>
+                  <td class="num" style="padding:5px 8px;font-size:14.5px;font-weight:900;">${(Number(s.totalBundles) || 0).toLocaleString('en-US')} ربطة</td>
+                  <td class="check-col" style="padding:5px 8px;">[ &nbsp; &nbsp; ]</td>
                 </tr>
               </tbody>
             </table>
