@@ -337,14 +337,54 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
           </div>
           <div>
             <label className="block font-bold text-gray-700 mb-1">عدد القطع في الفورمة</label>
-            <input
-              type="number"
-              min="1"
-              value={s.dieCutPiecesPerForm || ''}
-              onChange={(e) => updateAndRecalc({ dieCutPiecesPerForm: parseInt(e.target.value, 10) || 0 }, false)}
-              placeholder="مثال: 2"
-              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-center text-xs font-bold"
-            />
+            {(() => {
+              const presets = [
+                '1 علبة',
+                '2 علبة',
+                '3 علبة',
+                '4 علبة',
+                '9 علبة',
+                'نصف كرتونة',
+                'نصين كرتونة',
+                'كرتونة كاملة',
+              ];
+              const rawVal = s.dieCutPiecesPerForm !== undefined && s.dieCutPiecesPerForm !== null
+                ? String(s.dieCutPiecesPerForm)
+                : '';
+              const isPreset = presets.includes(rawVal);
+              const selectVal = rawVal === '' ? '' : (isPreset ? rawVal : '__custom__');
+              return (
+                <div className="space-y-1.5">
+                  <select
+                    value={selectVal}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '__custom__') {
+                        updateAndRecalc({ dieCutPiecesPerForm: isPreset || rawVal === '' ? ' ' : rawVal }, false);
+                      } else {
+                        updateAndRecalc({ dieCutPiecesPerForm: v }, false);
+                      }
+                    }}
+                    className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+                  >
+                    <option value="">-- اختر أو اكتب --</option>
+                    {presets.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                    <option value="__custom__">✏️ إدخال حر (نص مخصص)</option>
+                  </select>
+                  {(selectVal === '__custom__') && (
+                    <input
+                      type="text"
+                      value={rawVal.trim() === '' ? '' : rawVal}
+                      onChange={(e) => updateAndRecalc({ dieCutPiecesPerForm: e.target.value || ' ' }, false)}
+                      placeholder="اكتب البيان الحر هنا..."
+                      className="w-full p-2 border border-rose-300 rounded-lg bg-white text-xs font-bold"
+                    />
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
 

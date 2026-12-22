@@ -304,7 +304,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                 <div><span style="color:#64748b;">مقاس المنتج (التكسير):</span> <strong>${s.dieCutProductSize || '—'}</strong></div>
                 <div><span style="color:#64748b;">مساحة الفورمة:</span> <strong>${s.dieCutFormArea || '—'}</strong></div>
                 <div><span style="color:#64748b;">رقم الفورمة:</span> <strong>${s.dieCutFormCode || '—'}</strong></div>
-                <div><span style="color:#64748b;">عدد القطع في الفورمة:</span> <strong>${s.dieCutPiecesPerForm ? `${s.dieCutPiecesPerForm} قطعة` : '—'}</strong></div>
+                <div><span style="color:#64748b;">عدد القطع في الفورمة:</span> <strong>${s.dieCutPiecesPerForm && String(s.dieCutPiecesPerForm).trim() ? (/^\d+$/.test(String(s.dieCutPiecesPerForm).trim()) ? `${s.dieCutPiecesPerForm} قطعة` : s.dieCutPiecesPerForm) : '—'}</strong></div>
                 ${s.dieCutFormFileName ? `<div style="grid-column:1 / -1;"><span style="color:#64748b;">ملف الفورمة:</span> <span style="font-weight:700;">${s.dieCutFormFileName}</span></div>` : ''}
               </div>
               ${s.dieCutFormPreviewDataUrl ? `

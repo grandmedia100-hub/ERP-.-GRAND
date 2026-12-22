@@ -2810,7 +2810,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               <div className="flex justify-between"><span className="text-gray-600">مقاس المنتج (التكسير):</span><span className="font-bold">{sp.dieCutProductSize || '—'}</span></div>
                               <div className="flex justify-between"><span className="text-gray-600">مساحة الفورمة:</span><span className="font-bold">{sp.dieCutFormArea || '—'}</span></div>
                               <div className="flex justify-between"><span className="text-gray-600">رقم الفورمة:</span><span className="font-bold">{sp.dieCutFormCode || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-600">عدد القطع في الفورمة:</span><span className="font-bold">{sp.dieCutPiecesPerForm ? `${sp.dieCutPiecesPerForm} قطعة` : '—'}</span></div>
+                              <div className="flex justify-between"><span className="text-gray-600">عدد القطع في الفورمة:</span><span className="font-bold">{sp.dieCutPiecesPerForm && String(sp.dieCutPiecesPerForm).trim() ? (/^\d+$/.test(String(sp.dieCutPiecesPerForm).trim()) ? `${sp.dieCutPiecesPerForm} قطعة` : sp.dieCutPiecesPerForm) : '—'}</span></div>
                               {sp.dieCutFormPreviewDataUrl && (
                                 <div className="pt-1.5 flex justify-center">
                                   <img src={sp.dieCutFormPreviewDataUrl} alt="معاينة الفورمة" className="max-w-[160px] max-h-[110px] object-contain border border-rose-200 rounded bg-white p-1" />

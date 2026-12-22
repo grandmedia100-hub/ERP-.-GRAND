@@ -745,7 +745,7 @@ export interface ProductionOrderSpecs {
   dieCutProductSize?: string;
   dieCutFormArea?: string;
   dieCutFormCode?: string;
-  dieCutPiecesPerForm?: number;
+  dieCutPiecesPerForm?: number | string;
   dieCutFormFileName?: string;
   dieCutFormPreviewDataUrl?: string;
   supervisorNotes?: string;
