@@ -28,6 +28,8 @@ export function createDefaultOrderSpecs(cartonName = ''): ProductionOrderSpecs {
     outerTestMaterial: 'تيست لاينر (Test Liner)',
     outerTestGsm: 150,
     outerTestKg: 0,
+    showOuterTest: true,
+    outerTestFinish: 'plain',
     fluteMaterial: 'ورق فلوت (Fluting)',
     fluteGsm: 115,
     fluteKg: 0,
@@ -80,7 +82,7 @@ export function recalculateOrderSpecs(
     ? (specs.glueKgPerTon !== undefined ? (Number(specs.glueKgPerTon) || 0) : 200)
     : 0;
 
-  const outerTestKg = totalAreaM2 > 0 ? r2((totalAreaM2 * outerGsm) / 1000) : 0;
+  const outerTestKg = totalAreaM2 > 0 && specs.showOuterTest !== false ? r2((totalAreaM2 * outerGsm) / 1000) : 0;
   const fluteKg = totalAreaM2 > 0 ? r2((totalAreaM2 * fluteGsm * takeUp) / 1000) : 0;
   const innerLinerKg = totalAreaM2 > 0 ? r2((totalAreaM2 * innerGsm) / 1000) : 0;
   // Single Facer basis: Flute + Inner/Back Liner (changes whenever Flute or Inner GSM changes)
@@ -240,12 +242,13 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
                   <td class="num">${(Number(s.sheetsRequired) || 0).toLocaleString('en-US')} شيت</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
                 </tr>
+                ${s.showOuterTest !== false ? `
                 <tr>
                   <td><strong>الطبقة الخارجية (تيست Test)</strong></td>
-                  <td>${s.outerTestMaterial || 'تيست لاينر'} — ${s.outerTestGsm || 0} جم/م²</td>
+                  <td>${s.outerTestMaterial || 'تيست لاينر'} (${s.outerTestFinish === 'printed' ? 'مطبوعة' : 'سادة'}) — ${s.outerTestGsm || 0} جم/م²</td>
                   <td class="num">${(Number(s.outerTestKg) || 0).toLocaleString('en-US')} كجم</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
-                </tr>
+                </tr>` : ''}
                 <tr>
                   <td><strong>الطبقة المضلعة (فلوت Fluting)</strong></td>
                   <td>${s.fluteMaterial || 'فلوت'} — ${s.fluteGsm || 0} جم/م² (معامل تموج: ${s.fluteTakeUpFactor || 1.35})</td>

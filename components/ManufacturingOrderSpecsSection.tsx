@@ -204,19 +204,57 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Outer Test */}
-          <div className="bg-white p-2.5 rounded-lg border border-amber-200 space-y-2">
-            <div className="font-bold text-gray-800">الطبقة الخارجية (تيست)</div>
-            <input type="text" value={s.outerTestMaterial || ''} onChange={(e) => updateAndRecalc({ outerTestMaterial: e.target.value }, false)} placeholder="اسم الخامة" className="w-full p-1.5 border rounded text-[11px]" />
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="text-[10px] text-gray-500 block">جراماج (جم/م²)</label>
-                <input type="number" value={s.outerTestGsm || 0} onChange={(e) => updateAndRecalc({ outerTestGsm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded text-center font-bold" />
-              </div>
-              <div>
-                <label className="text-[10px] text-emerald-700 font-bold block">المطلوب (كجم)</label>
-                <input type="number" step="any" value={s.outerTestKg || 0} onChange={(e) => updateAndRecalc({ outerTestKg: parseFloat(e.target.value) || 0 }, false)} className="w-full p-1.5 border-2 border-emerald-300 bg-emerald-50 rounded text-center font-black text-emerald-900" />
+          <div className={`p-2.5 rounded-lg border space-y-2 ${s.showOuterTest === false ? 'bg-gray-100 border-gray-300' : 'bg-white border-amber-200'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="font-bold text-gray-800">الطبقة الخارجية (تيست)</span>
+              <div className="flex items-center gap-1">
+                {s.showOuterTest !== false && (
+                  <div className="inline-flex rounded border border-gray-300 bg-white overflow-hidden text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => updateAndRecalc({ outerTestFinish: 'plain' }, false)}
+                      className={`px-1.5 py-0.5 font-bold ${(s.outerTestFinish || 'plain') === 'plain' ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                    >
+                      سادة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateAndRecalc({ outerTestFinish: 'printed' }, false)}
+                      className={`px-1.5 py-0.5 font-bold ${s.outerTestFinish === 'printed' ? 'bg-rose-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                    >
+                      مطبوعة
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => updateAndRecalc({ showOuterTest: s.showOuterTest === false })}
+                  className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                  title="إظهار أو إخفاء الورقة الخارجية في بطاقة الإنتاج"
+                >
+                  {s.showOuterTest === false ? '👁️ إظهار' : '🙈 إخفاء'}
+                </button>
               </div>
             </div>
+            {s.showOuterTest === false ? (
+              <div className="text-[11px] text-gray-500 py-3 text-center font-semibold">
+                مخفية (لن تظهر في بطاقة الإنتاج)
+              </div>
+            ) : (
+              <>
+                <input type="text" value={s.outerTestMaterial || ''} onChange={(e) => updateAndRecalc({ outerTestMaterial: e.target.value }, false)} placeholder="اسم الخامة" className="w-full p-1.5 border rounded text-[11px]" />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="text-[10px] text-gray-500 block">جراماج (جم/م²)</label>
+                    <input type="number" value={s.outerTestGsm || 0} onChange={(e) => updateAndRecalc({ outerTestGsm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded text-center font-bold" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-emerald-700 font-bold block">المطلوب (كجم)</label>
+                    <input type="number" step="any" value={s.outerTestKg || 0} onChange={(e) => updateAndRecalc({ outerTestKg: parseFloat(e.target.value) || 0 }, false)} className="w-full p-1.5 border-2 border-emerald-300 bg-emerald-50 rounded text-center font-black text-emerald-900" />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Flute */}

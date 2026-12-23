@@ -102,7 +102,9 @@ export function getPlanItemMaterialsSummary(
       const label = abbreviatePaperLayer(prod?.name || fallbackLabel || '', gsm);
       if (label) parts.push(label);
     };
-    addLayer(ts.outerTestProductId, 'تيست', ts.outerTestGsm);
+    if (ts.showOuterTest !== false) {
+      addLayer(ts.outerTestProductId, 'تيست', ts.outerTestGsm);
+    }
     addLayer(ts.flute1ProductId, 'فلوت', ts.flute1Gsm);
     if (ts.layersCount === 5) {
       addLayer(ts.middleLinerProductId, 'كرافت', ts.middleLinerGsm);

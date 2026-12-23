@@ -21,7 +21,8 @@ export function calculateBOMTechnicalSpecs(raw: BOMTechnicalSpecs): BOMTechnical
   const takeUp1 = Number(raw.fluteTakeUpFactor) || DEFAULT_FLUTE_FACTORS[raw.fluteType || 'B'] || 1.35;
   const takeUp2 = Number(raw.flute2TakeUpFactor) || DEFAULT_FLUTE_FACTORS[raw.flute2Type || 'C'] || 1.42;
 
-  const outerTestKg = r4((unitAreaM2 * (Number(raw.outerTestGsm) || 0)) / 1000);
+  const showOuter = raw.showOuterTest !== false;
+  const outerTestKg = showOuter ? r4((unitAreaM2 * (Number(raw.outerTestGsm) || 0)) / 1000) : 0;
   const flute1Kg = r4((unitAreaM2 * (Number(raw.flute1Gsm) || 0) * takeUp1) / 1000);
   const backLinerKg = r4((unitAreaM2 * (Number(raw.backLinerGsm) || 0)) / 1000);
 
@@ -69,6 +70,8 @@ export function loadDefaultBOMSpecs(): BOMTechnicalSpecs {
     flute2TakeUpFactor: 1.42,
     outerTestProductId: '',
     outerTestGsm: 150,
+    showOuterTest: true,
+    outerTestFinish: 'plain',
     flute1ProductId: '',
     flute1Gsm: 115,
     middleLinerProductId: '',
@@ -206,7 +209,9 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
     }
 
     const candidates: Array<{ productId?: string; qtyPerUnit: number; label: string }> = [
-      { productId: current.outerTestProductId, qtyPerUnit: current.outerTestKg, label: 'الوجه الخارجي' },
+      ...(current.showOuterTest !== false
+        ? [{ productId: current.outerTestProductId, qtyPerUnit: current.outerTestKg, label: 'الوجه الخارجي' }]
+        : []),
       { productId: current.flute1ProductId, qtyPerUnit: current.flute1Kg, label: 'الفلوت 1' },
       { productId: current.backLinerProductId, qtyPerUnit: current.backLinerKg, label: 'الظهر' },
       ...(current.layersCount === 5
@@ -524,25 +529,61 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
           <div className="bg-white border border-gray-200 rounded-xl p-3">
             <div className="font-black text-gray-800 mb-2">3️⃣ طبقات الورق والجرامات وربطها بالمخزن</div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              <div className="border border-gray-200 rounded-lg p-2 space-y-1.5 bg-gray-50/60">
-                <div className="flex items-center justify-between">
+              <div className={`border rounded-lg p-2 space-y-1.5 ${current.showOuterTest === false ? 'border-gray-300 bg-gray-100/70' : 'border-gray-200 bg-gray-50/60'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-1">
                   <span className="font-bold text-gray-700">الوجه الخارجي (تيست)</span>
-                  <span className="text-[11px] font-black text-indigo-700">
-                    {current.outerTestKg} كجم ({r2(current.outerTestKg * 1000)} جم)
-                  </span>
+                  <div className="flex items-center gap-1">
+                    {current.showOuterTest !== false && (
+                      <div className="inline-flex rounded border border-gray-300 bg-white overflow-hidden text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => update({ outerTestFinish: 'plain' })}
+                          className={`px-1.5 py-0.5 font-bold ${(current.outerTestFinish || 'plain') === 'plain' ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                        >
+                          سادة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => update({ outerTestFinish: 'printed' })}
+                          className={`px-1.5 py-0.5 font-bold ${current.outerTestFinish === 'printed' ? 'bg-rose-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                        >
+                          مطبوعة
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => update({ showOuterTest: current.showOuterTest === false })}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${current.showOuterTest === false ? 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'}`}
+                      title="إظهار أو إخفاء الورقة الخارجية في النموذج وبطاقة الإنتاج"
+                    >
+                      {current.showOuterTest === false ? '👁️ إظهار' : '🙈 إخفاء'}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min="0"
-                    className="w-20 p-1.5 border border-gray-300 rounded-lg text-center font-bold bg-white"
-                    value={current.outerTestGsm}
-                    onChange={(e) => update({ outerTestGsm: Number(e.target.value) })}
-                    title="جرام الورق (جم/م²)"
-                  />
-                  <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                  {renderProductSelect(current.outerTestProductId, (id) => update({ outerTestProductId: id, outerTestGsm: extractGsmFromProduct(id, current.outerTestGsm) }))}
-                </div>
+                {current.showOuterTest === false ? (
+                  <div className="text-[11px] text-gray-500 py-1.5 text-center font-semibold">
+                    الورقة الخارجية مخفية (لن تُضاف للقائمة ولن تظهر في بطاقة الإنتاج)
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-[11px] font-black text-indigo-700 text-left">
+                      {current.outerTestKg} كجم ({r2(current.outerTestKg * 1000)} جم)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        className="w-20 p-1.5 border border-gray-300 rounded-lg text-center font-bold bg-white"
+                        value={current.outerTestGsm}
+                        onChange={(e) => update({ outerTestGsm: Number(e.target.value) })}
+                        title="جرام الورق (جم/م²)"
+                      />
+                      <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
+                      {renderProductSelect(current.outerTestProductId, (id) => update({ outerTestProductId: id, outerTestGsm: extractGsmFromProduct(id, current.outerTestGsm) }))}
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="border border-amber-200 rounded-lg p-2 space-y-1.5 bg-amber-50/40">

@@ -497,6 +497,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         upsPerSheet: ts.upsPerSheet || 1,
         wastePercent: ts.wastePercent ?? 3,
         outerTestGsm: ts.outerTestGsm || 0,
+        showOuterTest: ts.showOuterTest !== false,
+        outerTestFinish: ts.outerTestFinish || 'plain',
         fluteGsm: ts.flute1Gsm || 0,
         innerLinerGsm: ts.backLinerGsm || 0,
         starchKgPerTon: ts.starchKgPerTon ?? 20,
@@ -2885,7 +2887,9 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           <h5 className="font-black text-amber-900 border-b border-amber-200 pb-1.5">2️⃣ مرحلة خط الكوروجيتور (الشيت والورق)</h5>
                           <div className="flex justify-between"><span className="text-gray-600">مقاس شيت الكوروجيتور:</span><span className="font-bold">{sp.corrugatorSheetWidthCm || 0} × {sp.corrugatorSheetLengthCm || 0} سم ({sp.sheetsRequired || 0} شيت)</span></div>
                           <div className="flex justify-between"><span className="text-gray-600">نوع الفلوت:</span><span className="font-bold">{sp.fluteType} (معامل {sp.fluteTakeUpFactor})</span></div>
-                          <div className="flex justify-between"><span className="text-gray-600">التيست لاينر الخارجي ({sp.outerTestGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.outerTestKg || 0} كجم</span></div>
+                          {sp.showOuterTest !== false && (
+                            <div className="flex justify-between"><span className="text-gray-600">التيست لاينر الخارجي ({sp.outerTestFinish === 'printed' ? 'مطبوعة' : 'سادة'} - {sp.outerTestGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.outerTestKg || 0} كجم</span></div>
+                          )}
                           <div className="flex justify-between"><span className="text-gray-600">الفلوت المضلع ({sp.fluteGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.fluteKg || 0} كجم</span></div>
                           {(sp.innerLinerGsm || 0) > 0 && (
                             <div className="flex justify-between"><span className="text-gray-600">البطانة الداخلية ({sp.innerLinerGsm || 0} جم/م²):</span><span className="font-black text-amber-900">{sp.innerLinerKg || 0} كجم</span></div>

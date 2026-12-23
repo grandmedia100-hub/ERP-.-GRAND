@@ -597,6 +597,8 @@ export interface BOMTechnicalSpecs {
   flute2TakeUpFactor?: number;
   outerTestProductId?: string;
   outerTestGsm: number;
+  showOuterTest?: boolean;
+  outerTestFinish?: 'plain' | 'printed';
   flute1ProductId?: string;
   flute1Gsm: number;
   middleLinerProductId?: string;
@@ -728,6 +730,8 @@ export interface ProductionOrderSpecs {
   outerTestMaterial?: string;
   outerTestGsm?: number;
   outerTestKg?: number;
+  showOuterTest?: boolean;
+  outerTestFinish?: 'plain' | 'printed';
   fluteMaterial?: string;
   fluteGsm?: number;
   fluteKg?: number;
