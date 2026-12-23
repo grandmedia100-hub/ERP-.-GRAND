@@ -9,6 +9,12 @@ import ManufacturingOrderSpecsSection from './ManufacturingOrderSpecsSection.tsx
 import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalculator.tsx';
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
+import {
+  REEL_WIDTH_PRESETS,
+  getPlanItemMaterialsSummary,
+  groupPlanItemsByReelWidth,
+  buildPlanReelScheduleHtml,
+} from '../utils/productionPlanSchedule.ts';
 
 const round3 = (n: number) => Math.round(((Number(n) || 0) + Number.EPSILON) * 1000) / 1000;
 const round4 = (n: number) => Math.round(((Number(n) || 0) + Number.EPSILON) * 10000) / 10000;
@@ -79,6 +85,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [viewingBOM, setViewingBOM] = useState<BillOfMaterials | null>(null);
 
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [viewingPlan, setViewingPlan] = useState<ProductionPlan | null>(null);
 
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -226,26 +233,41 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
 
   const handlePlanItemChange = (idx: number, field: string, val: any) => {
     const items = [...(planForm.items || [])];
-    if (field === 'productId') {
-      const prod = products.find(x => x.id === val);
-      // Auto find default or first BOM for this product
-      const matchingBOM = billsOfMaterials.find(b => b.outputProductId === val && b.status === 'active');
-      items[idx] = {
-        ...items[idx],
-        productId: val,
-        productName: prod?.name || '',
-        bomId: matchingBOM?.id || '',
-        bomName: matchingBOM?.name || ''
+    const computeItemSpecs = (prodId: string, bom: BillOfMaterials | undefined, qty: number) => {
+      const ts = bom?.technicalSpecs;
+      const ups = Math.max(1, Number(ts?.upsPerSheet) || 1);
+      const waste = Math.max(0, Number(ts?.wastePercent) || 0);
+      const sheetsCount = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
+      const baseItem: ProductionPlanItem = {
+        productId: prodId,
+        productName: products.find(x => x.id === prodId)?.name || bom?.outputProductName || '',
+        bomId: bom?.id || '',
+        bomName: bom?.name || '',
+        quantity: qty,
+        reelWidthCm: Number(ts?.sheetWidthCm) || items[idx]?.reelWidthCm || 0,
+        sheetLengthCm: Number(ts?.sheetLengthCm) || items[idx]?.sheetLengthCm || 0,
+        fluteType: ts?.fluteType || items[idx]?.fluteType || 'B',
+        sheetsCount,
       };
+      baseItem.materialsSummary = getPlanItemMaterialsSummary(baseItem, bom, products);
+      return baseItem;
+    };
+
+    if (field === 'productId') {
+      const matchingBOM = billsOfMaterials.find(b => b.outputProductId === val && b.status === 'active');
+      items[idx] = computeItemSpecs(val, matchingBOM, Number(items[idx]?.quantity) || 1);
     } else if (field === 'bomId') {
       const bom = billsOfMaterials.find(b => b.id === val);
-      items[idx] = {
-        ...items[idx],
-        bomId: val,
-        bomName: bom?.name || '',
-        productId: bom?.outputProductId || items[idx].productId,
-        productName: bom?.outputProductName || items[idx].productName
-      };
+      const prodId = bom?.outputProductId || items[idx]?.productId || '';
+      items[idx] = computeItemSpecs(prodId, bom, Number(items[idx]?.quantity) || 1);
+    } else if (field === 'quantity') {
+      const qty = Math.max(1, Number(val) || 1);
+      const bom = billsOfMaterials.find(b => b.id === items[idx]?.bomId) || billsOfMaterials.find(b => b.outputProductId === items[idx]?.productId);
+      const ts = bom?.technicalSpecs;
+      const ups = Math.max(1, Number(ts?.upsPerSheet) || 1);
+      const waste = Math.max(0, Number(ts?.wastePercent) || 0);
+      const sheetsCount = Math.ceil((qty / ups) * (1 + waste / 100));
+      items[idx] = { ...items[idx], quantity: qty, sheetsCount };
     } else {
       items[idx] = { ...items[idx], [field]: val };
     }
@@ -256,34 +278,72 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     ...p, items: (p.items || []).filter((_, i) => i !== idx)
   }));
 
+  const handleEditPlan = (plan: ProductionPlan) => {
+    setEditingPlanId(plan.id);
+    setPlanForm({ ...plan });
+    setShowPlanModal(true);
+  };
+
+  const handlePrintPlanSchedule = (plan: ProductionPlan, autoAction: 'none' | 'print' = 'none') => {
+    let companyInfo: any = undefined;
+    try {
+      const raw = localStorage.getItem('companyInfo');
+      if (raw) companyInfo = JSON.parse(raw);
+    } catch {}
+    const html = buildPlanReelScheduleHtml(plan, billsOfMaterials, products, companyInfo);
+    openReportExportWindow(html, {
+      title: `جدول خطة التشغيل - ${plan.code}`,
+      fileName: `خطة_تشغيل_${plan.code}`,
+      autoAction,
+    });
+  };
+
   const handleSavePlan = () => {
     if (!planForm.name || !(planForm.items || []).length) {
       return alert('الرجاء إدخال اسم الخطة وإضافة منتج واحد على الأقل للإنتاج');
     }
-    const plan: ProductionPlan = {
-      id: `PLAN-${Date.now()}`,
-      code: planForm.code || generateCode('PLN'),
-      name: planForm.name!,
-      description: planForm.description || '',
-      date: planForm.date || new Date().toISOString().split('T')[0],
-      fromDate: planForm.fromDate || '',
-      toDate: planForm.toDate || '',
-      customerId: planForm.customerId,
-      customerName: customers.find(c => c.id === planForm.customerId)?.name,
-      employeeIds: planForm.employeeIds || [],
-      sourceType: planForm.sourceType,
-      sourceRef: planForm.sourceRef,
-      warehouseId: planForm.warehouseId || warehouses[0]?.id || '',
-      costAccountId: planForm.costAccountId || '',
-      items: planForm.items || [],
-      status: 'draft',
-      createdAt: new Date().toISOString()
-    };
-    setProductionPlans(prev => [plan, ...prev]);
-    logAction(`إضافة خطة تشغيل: ${plan.name}`);
+    if (editingPlanId) {
+      setProductionPlans(prev => prev.map(p => p.id === editingPlanId ? {
+        ...p,
+        name: planForm.name!,
+        description: planForm.description || '',
+        date: planForm.date || p.date,
+        fromDate: planForm.fromDate || '',
+        toDate: planForm.toDate || '',
+        customerId: planForm.customerId,
+        customerName: customers.find(c => c.id === planForm.customerId)?.name,
+        warehouseId: planForm.warehouseId || warehouses[0]?.id || '',
+        items: planForm.items || [],
+      } : p));
+      logAction(`تعديل خطة تشغيل: ${planForm.name}`);
+      alert('✅ تم تعديل خطة التشغيل بنجاح');
+    } else {
+      const plan: ProductionPlan = {
+        id: `PLAN-${Date.now()}`,
+        code: planForm.code || generateCode('PLN'),
+        name: planForm.name!,
+        description: planForm.description || '',
+        date: planForm.date || new Date().toISOString().split('T')[0],
+        fromDate: planForm.fromDate || '',
+        toDate: planForm.toDate || '',
+        customerId: planForm.customerId,
+        customerName: customers.find(c => c.id === planForm.customerId)?.name,
+        employeeIds: planForm.employeeIds || [],
+        sourceType: planForm.sourceType,
+        sourceRef: planForm.sourceRef,
+        warehouseId: planForm.warehouseId || warehouses[0]?.id || '',
+        costAccountId: planForm.costAccountId || '',
+        items: planForm.items || [],
+        status: 'draft',
+        createdAt: new Date().toISOString()
+      };
+      setProductionPlans(prev => [plan, ...prev]);
+      logAction(`إضافة خطة تشغيل: ${plan.name}`);
+      alert('✅ تم حفظ خطة التشغيل بنجاح');
+    }
     setShowPlanModal(false);
+    setEditingPlanId(null);
     setPlanForm(emptyPlan());
-    alert('✅ تم حفظ خطة التشغيل بنجاح');
   };
 
   const handleConvertPlanItemToOrder = (plan: ProductionPlan, item: ProductionPlanItem) => {
@@ -1047,7 +1107,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
 
           {activeTab === 'plans' && (
             <button
-              onClick={() => { setPlanForm(emptyPlan()); setShowPlanModal(true); }}
+              onClick={() => { setEditingPlanId(null); setPlanForm(emptyPlan()); setShowPlanModal(true); }}
               className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl font-bold shadow-sm flex items-center gap-2 text-sm transition-all shadow-purple-200"
             >
               <span>+</span>
@@ -1409,15 +1469,42 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                       </td>
                       <td className="p-4">{statusBadge(plan.status)}</td>
                       <td className="p-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* View Plan Details */}
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {/* View Plan Details & Reel Schedule */}
                           <button
                             onClick={() => setViewingPlan(plan)}
                             className="bg-purple-50 hover:bg-purple-100 text-purple-700 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
-                            title="عرض تفاصيل الخطة واحتياجات الخامات الإجمالية"
+                            title="عرض تفاصيل الخطة وجدول عروض البكر"
                           >
                             <span>👁️</span>
-                            <span>التفاصيل والخامات</span>
+                            <span>التفاصيل</span>
+                          </button>
+                          {/* Print Reel Schedule */}
+                          <button
+                            onClick={() => handlePrintPlanSchedule(plan, 'print')}
+                            className="bg-gray-100 hover:bg-gray-200 text-gray-800 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                            title="طباعة جدول التشغيل حسب عرض البكرة"
+                          >
+                            <span>🖨️</span>
+                            <span>طباعة</span>
+                          </button>
+                          {/* Export PDF / Image */}
+                          <button
+                            onClick={() => handlePrintPlanSchedule(plan, 'none')}
+                            className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                            title="تصدير جدول الخطة PDF أو صورة"
+                          >
+                            <span>📄</span>
+                            <span>PDF</span>
+                          </button>
+                          {/* Edit Plan */}
+                          <button
+                            onClick={() => handleEditPlan(plan)}
+                            className="bg-blue-50 hover:bg-blue-100 text-blue-700 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                            title="تعديل خطة التشغيل"
+                          >
+                            <span>✏️</span>
+                            <span>تعديل</span>
                           </button>
                           {/* Delete Plan */}
                           <button
@@ -1427,10 +1514,11 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                                 logAction(`حذف خطة إنتاج: ${plan.name}`);
                               }
                             }}
-                            className="bg-red-50 hover:bg-red-100 text-red-700 p-1.5 rounded-lg text-xs font-bold"
-                            title="حذف"
+                            className="bg-red-50 hover:bg-red-100 text-red-700 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                            title="حذف الخطة"
                           >
                             <span>🗑️</span>
+                            <span>حذف</span>
                           </button>
                         </div>
                       </td>
@@ -2856,7 +2944,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
               <div>
                 <h2 className="text-xl font-bold flex items-center gap-2">
                   <span>📅</span>
-                  <span>إضافة خطة تشغيل وإنتاج جديدة</span>
+                  <span>{editingPlanId ? 'تعديل خطة التشغيل والإنتاج' : 'إضافة خطة تشغيل وإنتاج جديدة'}</span>
                 </h2>
                 <span className="text-xs text-purple-200 font-mono">كود الخطة: {planForm.code}</span>
               </div>
@@ -2955,10 +3043,14 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                   <table className="w-full text-right text-xs">
                     <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
                       <tr>
-                        <th className="p-3">المنتج التام</th>
-                        <th className="p-3">قائمة المواد (BOM)</th>
-                        <th className="p-3 w-36 text-center">الكمية المطلوبة</th>
-                        <th className="p-3 w-12 text-center"></th>
+                        <th className="p-2.5">المنتج التام</th>
+                        <th className="p-2.5">قائمة المواد (BOM)</th>
+                        <th className="p-2.5 w-24 text-center">الكمية</th>
+                        <th className="p-2.5 w-28 text-center">عرض البكرة (سم)</th>
+                        <th className="p-2.5 w-24 text-center">طول الشيت</th>
+                        <th className="p-2.5 w-24 text-center">التضليع</th>
+                        <th className="p-2.5">اختصار الخامات</th>
+                        <th className="p-2.5 w-10 text-center"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -2982,9 +3074,9 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               onChange={e => handlePlanItemChange(idx, 'bomId', e.target.value)}
                               className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
                             >
-                              <option value="">-- اختر قائمة المواد (BOM) --</option>
+                              <option value="">-- اختر قائمة المواد --</option>
                               {billsOfMaterials.filter(b => b.status === 'active').map(b => (
-                                <option key={b.id} value={b.id}>{b.name} ({b.outputProductName})</option>
+                                <option key={b.id} value={b.id}>{b.name}</option>
                               ))}
                             </select>
                           </td>
@@ -2995,6 +3087,50 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               value={item.quantity || 1}
                               onChange={e => handlePlanItemChange(idx, 'quantity', Math.max(1, Number(e.target.value) || 1))}
                               className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <select
+                              value={item.reelWidthCm || ''}
+                              onChange={e => handlePlanItemChange(idx, 'reelWidthCm', Number(e.target.value) || 0)}
+                              className="w-full p-2 border border-amber-300 rounded-lg bg-amber-50/60 text-center font-bold"
+                            >
+                              <option value="">--</option>
+                              {REEL_WIDTH_PRESETS.map(w => (
+                                <option key={w} value={w}>{w} سم</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              min="0"
+                              value={item.sheetLengthCm || ''}
+                              onChange={e => handlePlanItemChange(idx, 'sheetLengthCm', Number(e.target.value) || 0)}
+                              placeholder="سم"
+                              className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <select
+                              value={item.fluteType || 'B'}
+                              onChange={e => handlePlanItemChange(idx, 'fluteType', e.target.value)}
+                              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-center font-bold"
+                            >
+                              <option value="B">B</option>
+                              <option value="C">C</option>
+                              <option value="E">E</option>
+                              <option value="BC">BC</option>
+                              <option value="F">F</option>
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={item.materialsSummary || ''}
+                              onChange={e => handlePlanItemChange(idx, 'materialsSummary', e.target.value)}
+                              placeholder="ت 125 • ف ف 112 • ر 125"
+                              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-semibold"
                             />
                           </td>
                           <td className="p-2 text-center">
@@ -3010,7 +3146,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                       ))}
                       {(planForm.items || []).length === 0 && (
                         <tr>
-                          <td colSpan={4} className="p-6 text-center text-gray-400">
+                          <td colSpan={8} className="p-6 text-center text-gray-400">
                             اضغط على «+ إضافة صنف للخطة» لإضافة المنتجات المطلوب إنتاجها
                           </td>
                         </tr>
@@ -3050,7 +3186,29 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 <h2 className="text-xl font-bold">خطة التشغيل والإنتاج: {viewingPlan.name}</h2>
                 <span className="text-xs text-purple-200 font-mono">كود الخطة: {viewingPlan.code}</span>
               </div>
-              <button onClick={() => setViewingPlan(null)} className="text-white hover:text-purple-200 text-2xl">✕</button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintPlanSchedule(viewingPlan, 'print')}
+                  className="bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                >
+                  <span>🖨️</span>
+                  <span>طباعة / PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = viewingPlan;
+                    setViewingPlan(null);
+                    handleEditPlan(p);
+                  }}
+                  className="bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                >
+                  <span>✏️</span>
+                  <span>تعديل</span>
+                </button>
+                <button onClick={() => setViewingPlan(null)} className="text-white hover:text-purple-200 text-2xl mr-1">✕</button>
+              </div>
             </div>
 
             <div className="p-6 space-y-6 overflow-y-auto flex-1 text-xs">
@@ -3060,44 +3218,75 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 <div><span className="text-gray-500">مستودع الاستلام: </span><span className="font-bold">{warehouses.find(w => w.id === viewingPlan.warehouseId)?.name || 'الرئيسي'}</span></div>
               </div>
 
-              {/* Plan Items */}
-              <div>
-                <h4 className="font-bold text-sm text-gray-800 mb-2">المنتجات المدرجة بالخطة:</h4>
-                <div className="overflow-x-auto rounded-xl border border-gray-200">
-                  <table className="w-full text-right">
-                    <thead className="bg-gray-100 font-bold border-b">
-                      <tr>
-                        <th className="p-3">م</th>
-                        <th className="p-3">اسم المنتج</th>
-                        <th className="p-3">المقايسة (BOM)</th>
-                        <th className="p-3">الكمية المخططة</th>
-                        <th className="p-3 text-center">إجراءات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {(viewingPlan.items || []).map((item, idx) => (
-                        <tr key={idx} className="hover:bg-gray-50">
-                          <td className="p-3 text-gray-400 font-bold">{idx + 1}</td>
-                          <td className="p-3 font-bold text-gray-800">{item.productName}</td>
-                          <td className="p-3 text-purple-700 font-semibold">{item.bomName || '—'}</td>
-                          <td className="p-3 font-extrabold text-blue-700 text-sm">{item.quantity}</td>
-                          <td className="p-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setViewingPlan(null);
-                                handleConvertPlanItemToOrder(viewingPlan, item);
-                              }}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm"
-                            >
-                              ⚡ تحويل لأمر تصنيع
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {/* Plan Items Grouped by Reel Width */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm text-gray-800">جدول الأوردرات (مقسّم بمجموعات حسب عرض البكرة):</h4>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintPlanSchedule(viewingPlan, 'none')}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                  >
+                    <span>📄</span>
+                    <span>معاينة وتصدير جدول البكر (PDF / صورة)</span>
+                  </button>
                 </div>
+
+                {groupPlanItemsByReelWidth(viewingPlan.items || [], billsOfMaterials, products).map((group) => (
+                  <div key={group.reelWidthCm} className="rounded-xl border border-purple-200 overflow-hidden">
+                    <div className="bg-purple-800 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                      <span>🎞️ {group.label}</span>
+                      <span>الأوردرات: {group.rows.length} | إجمالي الكمية: {group.totalQty.toLocaleString('en-US')} | إجمالي الشيتات: {group.totalSheets.toLocaleString('en-US')}</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right text-xs">
+                        <thead className="bg-gray-100 font-bold border-b">
+                          <tr>
+                            <th className="p-2.5 w-10 text-center">#</th>
+                            <th className="p-2.5">المنتج / الأوردر</th>
+                            <th className="p-2.5 text-center">الكمية المطلوبة</th>
+                            <th className="p-2.5 text-center">عرض البكرة</th>
+                            <th className="p-2.5 text-center">طول الشيت</th>
+                            <th className="p-2.5 text-center">سنة التضليع</th>
+                            <th className="p-2.5">اختصار الخامات المستخدمة</th>
+                            <th className="p-2.5 text-center">إجمالي الشيت</th>
+                            <th className="p-2.5 text-center">إجراءات</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 bg-white">
+                          {group.rows.map((r, rIdx) => (
+                            <tr key={r.index} className="hover:bg-gray-50">
+                              <td className="p-2.5 text-center text-gray-400 font-bold">{rIdx + 1}</td>
+                              <td className="p-2.5 font-bold text-gray-900">{r.item.productName}</td>
+                              <td className="p-2.5 text-center font-extrabold text-blue-700">{(Number(r.item.quantity) || 0).toLocaleString('en-US')}</td>
+                              <td className="p-2.5 text-center">
+                                <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-black">
+                                  {r.reelWidthCm > 0 ? `${r.reelWidthCm} سم` : '—'}
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-center font-bold text-gray-800">{r.sheetLengthCm > 0 ? `${r.sheetLengthCm} سم` : '—'}</td>
+                              <td className="p-2.5 text-center font-black text-purple-800">{r.fluteType}</td>
+                              <td className="p-2.5 font-bold text-gray-800">{r.materialsSummary}</td>
+                              <td className="p-2.5 text-center font-bold text-emerald-700">{r.sheetsCount.toLocaleString('en-US')} شيت</td>
+                              <td className="p-2.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setViewingPlan(null);
+                                    handleConvertPlanItemToOrder(viewingPlan, r.item);
+                                  }}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm"
+                                >
+                                  ⚡ أمر تصنيع
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
               </div>
 
               {/* Consolidated Raw Materials Shopping / Requisition List */}

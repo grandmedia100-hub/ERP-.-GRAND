@@ -647,6 +647,11 @@ export interface ProductionPlanItem {
   bomId: string;
   bomName: string;
   quantity: number;
+  reelWidthCm?: number;
+  sheetLengthCm?: number;
+  fluteType?: string;
+  sheetsCount?: number;
+  materialsSummary?: string;
 }
 
 export interface ProductionPlan {
