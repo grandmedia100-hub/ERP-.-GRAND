@@ -8,6 +8,41 @@ import type {
 
 export const REEL_WIDTH_PRESETS = [45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105];
 
+const PLAN_MAT_ABBR_STORAGE_KEY = 'mediahive_plan_material_abbrs_v1';
+
+export const DEFAULT_MATERIAL_ABBR_PRESETS = [
+  'ت 125 • ف ف 112 • ر 125',
+  'ت 150 • ف ف 112 • ر 125',
+  'ت 150 • ف ع 115 • ك 125',
+  'ت 150 • ف ف 112 • ك 150',
+  'د 250 • ف ف 112 • ت 150',
+  'ك 150 • ف ف 112 • ك 125',
+];
+
+export function loadSavedMaterialAbbrs(): string[] {
+  try {
+    const raw = localStorage.getItem(PLAN_MAT_ABBR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(new Set([...parsed.filter((x: any) => typeof x === 'string' && x.trim()), ...DEFAULT_MATERIAL_ABBR_PRESETS]));
+      }
+    }
+  } catch {}
+  return [...DEFAULT_MATERIAL_ABBR_PRESETS];
+}
+
+export function saveCustomMaterialAbbr(abbr: string): string[] {
+  const clean = (abbr || '').trim();
+  const current = loadSavedMaterialAbbrs();
+  if (!clean) return current;
+  const next = Array.from(new Set([clean, ...current]));
+  try {
+    localStorage.setItem(PLAN_MAT_ABBR_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
 /**
  * Converts a paper product name and GSM into a concise Arabic abbreviation
  * (without weight in kg), e.g.: "تيست لاينر 125" -> "ت 125", "فلوت فاخر 112" -> "ف ف 112".

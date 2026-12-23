@@ -14,6 +14,8 @@ import {
   getPlanItemMaterialsSummary,
   groupPlanItemsByReelWidth,
   buildPlanReelScheduleHtml,
+  loadSavedMaterialAbbrs,
+  saveCustomMaterialAbbr,
 } from '../utils/productionPlanSchedule.ts';
 
 const round3 = (n: number) => Math.round(((Number(n) || 0) + Number.EPSILON) * 1000) / 1000;
@@ -87,6 +89,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [viewingPlan, setViewingPlan] = useState<ProductionPlan | null>(null);
+  const [materialAbbrPresets, setMaterialAbbrPresets] = useState<string[]>(() => loadSavedMaterialAbbrs());
 
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
@@ -235,8 +238,11 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     const items = [...(planForm.items || [])];
     const computeItemSpecs = (prodId: string, bom: BillOfMaterials | undefined, qty: number) => {
       const ts = bom?.technicalSpecs;
-      const ups = Math.max(1, Number(ts?.upsPerSheet) || 1);
-      const waste = Math.max(0, Number(ts?.wastePercent) || 0);
+      const fallbackOrder = productionOrders.find(o => o.outputProductId === prodId && o.orderSpecs);
+      const os = fallbackOrder?.orderSpecs;
+
+      const ups = Math.max(1, Number(ts?.upsPerSheet || os?.upsPerSheet) || 1);
+      const waste = Math.max(0, Number(ts?.wastePercent ?? os?.wastePercent) || 0);
       const sheetsCount = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
       const baseItem: ProductionPlanItem = {
         productId: prodId,
@@ -244,9 +250,9 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         bomId: bom?.id || '',
         bomName: bom?.name || '',
         quantity: qty,
-        reelWidthCm: Number(ts?.sheetWidthCm) || items[idx]?.reelWidthCm || 0,
-        sheetLengthCm: Number(ts?.sheetLengthCm) || items[idx]?.sheetLengthCm || 0,
-        fluteType: ts?.fluteType || items[idx]?.fluteType || 'B',
+        reelWidthCm: Number(ts?.sheetWidthCm || os?.corrugatorSheetWidthCm || os?.blankWidthCm) || 0,
+        sheetLengthCm: Number(ts?.sheetLengthCm || os?.corrugatorSheetLengthCm || os?.blankLengthCm) || 0,
+        fluteType: ts?.fluteType || os?.fluteType || 'B',
         sheetsCount,
       };
       baseItem.materialsSummary = getPlanItemMaterialsSummary(baseItem, bom, products);
@@ -254,7 +260,10 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     };
 
     if (field === 'productId') {
-      const matchingBOM = billsOfMaterials.find(b => b.outputProductId === val && b.status === 'active');
+      const matchingBOM =
+        billsOfMaterials.find(b => b.outputProductId === val && b.isDefault && b.status === 'active') ||
+        billsOfMaterials.find(b => b.outputProductId === val && b.status === 'active') ||
+        billsOfMaterials.find(b => b.outputProductId === val);
       items[idx] = computeItemSpecs(val, matchingBOM, Number(items[idx]?.quantity) || 1);
     } else if (field === 'bomId') {
       const bom = billsOfMaterials.find(b => b.id === val);
@@ -3044,109 +3053,137 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                     <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
                       <tr>
                         <th className="p-2.5">المنتج التام</th>
-                        <th className="p-2.5">قائمة المواد (BOM)</th>
-                        <th className="p-2.5 w-24 text-center">الكمية</th>
-                        <th className="p-2.5 w-28 text-center">عرض البكرة (سم)</th>
-                        <th className="p-2.5 w-24 text-center">طول الشيت</th>
-                        <th className="p-2.5 w-24 text-center">التضليع</th>
-                        <th className="p-2.5">اختصار الخامات</th>
+                        <th className="p-2.5">تفاصيل قائمة المواد (تُجلب تلقائياً)</th>
+                        <th className="p-2.5 w-28 text-center">الكمية المطلوبة *</th>
+                        <th className="p-2.5 min-w-[230px]">اختصار الخامات المستخدمة</th>
                         <th className="p-2.5 w-10 text-center"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {(planForm.items || []).map((item, idx) => (
-                        <tr key={idx} className="hover:bg-gray-50">
-                          <td className="p-2">
-                            <select
-                              value={item.productId}
-                              onChange={e => handlePlanItemChange(idx, 'productId', e.target.value)}
-                              className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
-                            >
-                              <option value="">-- اختر المنتج --</option>
-                              {products.map(p => (
-                                <option key={p.id} value={p.id}>{p.name} ({p.unit})</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <select
-                              value={item.bomId || ''}
-                              onChange={e => handlePlanItemChange(idx, 'bomId', e.target.value)}
-                              className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
-                            >
-                              <option value="">-- اختر قائمة المواد --</option>
-                              {billsOfMaterials.filter(b => b.status === 'active').map(b => (
-                                <option key={b.id} value={b.id}>{b.name}</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              min="1"
-                              value={item.quantity || 1}
-                              onChange={e => handlePlanItemChange(idx, 'quantity', Math.max(1, Number(e.target.value) || 1))}
-                              className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
-                            />
-                          </td>
-                          <td className="p-2">
-                            <select
-                              value={item.reelWidthCm || ''}
-                              onChange={e => handlePlanItemChange(idx, 'reelWidthCm', Number(e.target.value) || 0)}
-                              className="w-full p-2 border border-amber-300 rounded-lg bg-amber-50/60 text-center font-bold"
-                            >
-                              <option value="">--</option>
-                              {REEL_WIDTH_PRESETS.map(w => (
-                                <option key={w} value={w}>{w} سم</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              min="0"
-                              value={item.sheetLengthCm || ''}
-                              onChange={e => handlePlanItemChange(idx, 'sheetLengthCm', Number(e.target.value) || 0)}
-                              placeholder="سم"
-                              className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
-                            />
-                          </td>
-                          <td className="p-2">
-                            <select
-                              value={item.fluteType || 'B'}
-                              onChange={e => handlePlanItemChange(idx, 'fluteType', e.target.value)}
-                              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-center font-bold"
-                            >
-                              <option value="B">B</option>
-                              <option value="C">C</option>
-                              <option value="E">E</option>
-                              <option value="BC">BC</option>
-                              <option value="F">F</option>
-                            </select>
-                          </td>
-                          <td className="p-2">
-                            <input
-                              type="text"
-                              value={item.materialsSummary || ''}
-                              onChange={e => handlePlanItemChange(idx, 'materialsSummary', e.target.value)}
-                              placeholder="ت 125 • ف ف 112 • ر 125"
-                              className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-semibold"
-                            />
-                          </td>
-                          <td className="p-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePlanItem(idx)}
-                              className="text-red-500 hover:text-red-700 font-bold"
-                            >
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {(planForm.items || []).map((item, idx) => {
+                        const prodBOMs = billsOfMaterials.filter(b => b.outputProductId === item.productId && b.status === 'active');
+                        const currentAbbr = item.materialsSummary || '';
+                        const allOptions = Array.from(new Set([...(currentAbbr ? [currentAbbr] : []), ...materialAbbrPresets]));
+                        const isCustomEditing = currentAbbr !== '' && !materialAbbrPresets.includes(currentAbbr);
+
+                        return (
+                          <tr key={idx} className="hover:bg-gray-50 align-top">
+                            <td className="p-2">
+                              <select
+                                value={item.productId}
+                                onChange={e => handlePlanItemChange(idx, 'productId', e.target.value)}
+                                className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
+                              >
+                                <option value="">-- اختر المنتج --</option>
+                                {products.map(p => (
+                                  <option key={p.id} value={p.id}>{p.name} ({p.unit})</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="p-2">
+                              {item.productId ? (
+                                <div className="space-y-1.5">
+                                  {prodBOMs.length > 1 ? (
+                                    <select
+                                      value={item.bomId || ''}
+                                      onChange={e => handlePlanItemChange(idx, 'bomId', e.target.value)}
+                                      className="w-full p-1.5 border border-purple-200 rounded-lg bg-purple-50/50 text-[11px] font-bold text-purple-900"
+                                    >
+                                      {prodBOMs.map(b => (
+                                        <option key={b.id} value={b.id}>{b.name}</option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <div className="text-[11px] font-bold text-purple-800">
+                                      {item.bomName ? `📋 ${item.bomName}` : '⚠️ لا توجد قائمة مواد مسجلة لهذا الصنف'}
+                                    </div>
+                                  )}
+                                  <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-black">
+                                      بكرة: {item.reelWidthCm ? `${item.reelWidthCm} سم` : '—'}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-900 font-bold">
+                                      طول الشيت: {item.sheetLengthCm ? `${item.sheetLengthCm} سم` : '—'}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-bold">
+                                      تضليع: {item.fluteType || '—'}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold">
+                                      {item.sheetsCount ? `${item.sheetsCount.toLocaleString('en-US')} شيت` : '0 شيت'}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-gray-400 text-[11px]">اختر المنتج لجلب تفاصيله تلقائياً</span>
+                              )}
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="number"
+                                min="1"
+                                value={item.quantity || 1}
+                                onChange={e => handlePlanItemChange(idx, 'quantity', Math.max(1, Number(e.target.value) || 1))}
+                                className="w-full p-2 border-2 border-purple-300 rounded-lg text-center font-black bg-white"
+                              />
+                            </td>
+                            <td className="p-2 space-y-1.5">
+                              <select
+                                value={isCustomEditing ? '__custom__' : currentAbbr}
+                                onChange={e => {
+                                  const v = e.target.value;
+                                  if (v === '__custom__') {
+                                    handlePlanItemChange(idx, 'materialsSummary', currentAbbr || ' ');
+                                  } else {
+                                    handlePlanItemChange(idx, 'materialsSummary', v);
+                                  }
+                                }}
+                                className="w-full p-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+                              >
+                                <option value="">-- اختر اختصار الخامات --</option>
+                                {allOptions.map(opt => (
+                                  <option key={opt} value={opt}>{opt}</option>
+                                ))}
+                                <option value="__custom__">✏️ كتابة / إضافة اختصار جديد...</option>
+                              </select>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={currentAbbr.trim() === '' ? '' : currentAbbr}
+                                  onChange={e => handlePlanItemChange(idx, 'materialsSummary', e.target.value)}
+                                  placeholder="أو اكتب حراً: ت 125 • ف ف 112 • ر 125"
+                                  className="w-full p-1.5 border border-gray-200 rounded-lg bg-gray-50 text-[11px] font-semibold"
+                                />
+                                {currentAbbr.trim() && !materialAbbrPresets.includes(currentAbbr.trim()) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = saveCustomMaterialAbbr(currentAbbr.trim());
+                                      setMaterialAbbrPresets(next);
+                                      handlePlanItemChange(idx, 'materialsSummary', currentAbbr.trim());
+                                    }}
+                                    className="px-2 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[10px] font-bold whitespace-nowrap"
+                                    title="حفظ هذا الاختصار في القائمة المنسدلة"
+                                  >
+                                    💾 حفظ
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePlanItem(idx)}
+                                className="text-red-500 hover:text-red-700 font-bold"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {(planForm.items || []).length === 0 && (
                         <tr>
-                          <td colSpan={8} className="p-6 text-center text-gray-400">
+                          <td colSpan={5} className="p-6 text-center text-gray-400">
                             اضغط على «+ إضافة صنف للخطة» لإضافة المنتجات المطلوب إنتاجها
                           </td>
                         </tr>
