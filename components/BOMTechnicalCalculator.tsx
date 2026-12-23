@@ -135,6 +135,27 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
     onChange(next);
   };
 
+  const extractGsmFromProduct = (productId: string, fallbackGsm: number): number => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return fallbackGsm;
+    const specGsm = Number((prod as any).paperSpecs?.gsm);
+    if (Number.isFinite(specGsm) && specGsm > 0) return specGsm;
+    const normalizedName = (prod.name || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const withUnitMatch = normalizedName.match(/(\d+(?:\.\d+)?)\s*(?:جرام|جم|غ|gsm|g\b)/i);
+    if (withUnitMatch) {
+      const val = Number(withUnitMatch[1]);
+      if (val > 0) return val;
+    }
+    const numberMatches = normalizedName.match(/\b(\d{2,3})\b/g);
+    if (numberMatches) {
+      for (const numStr of numberMatches) {
+        const val = Number(numStr);
+        if (val >= 50 && val <= 700) return val;
+      }
+    }
+    return fallbackGsm;
+  };
+
   const handleSaveDefaults = () => {
     const toStore = {
       upsPerSheet: current.upsPerSheet,
@@ -520,7 +541,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     title="جرام الورق (جم/م²)"
                   />
                   <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                  {renderProductSelect(current.outerTestProductId, (id) => update({ outerTestProductId: id }))}
+                  {renderProductSelect(current.outerTestProductId, (id) => update({ outerTestProductId: id, outerTestGsm: extractGsmFromProduct(id, current.outerTestGsm) }))}
                 </div>
               </div>
 
@@ -540,7 +561,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     onChange={(e) => update({ flute1Gsm: Number(e.target.value) })}
                   />
                   <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                  {renderProductSelect(current.flute1ProductId, (id) => update({ flute1ProductId: id }))}
+                  {renderProductSelect(current.flute1ProductId, (id) => update({ flute1ProductId: id, flute1Gsm: extractGsmFromProduct(id, current.flute1Gsm) }))}
                 </div>
               </div>
 
@@ -560,7 +581,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     onChange={(e) => update({ backLinerGsm: Number(e.target.value) })}
                   />
                   <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                  {renderProductSelect(current.backLinerProductId, (id) => update({ backLinerProductId: id }))}
+                  {renderProductSelect(current.backLinerProductId, (id) => update({ backLinerProductId: id, backLinerGsm: extractGsmFromProduct(id, current.backLinerGsm) }))}
                 </div>
               </div>
 
@@ -582,7 +603,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                         onChange={(e) => update({ middleLinerGsm: Number(e.target.value) })}
                       />
                       <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                      {renderProductSelect(current.middleLinerProductId, (id) => update({ middleLinerProductId: id }))}
+                      {renderProductSelect(current.middleLinerProductId, (id) => update({ middleLinerProductId: id, middleLinerGsm: extractGsmFromProduct(id, current.middleLinerGsm) }))}
                     </div>
                   </div>
 
@@ -602,7 +623,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                         onChange={(e) => update({ flute2Gsm: Number(e.target.value) })}
                       />
                       <span className="text-[10px] text-gray-500 whitespace-nowrap">جم/م²</span>
-                      {renderProductSelect(current.flute2ProductId, (id) => update({ flute2ProductId: id }))}
+                      {renderProductSelect(current.flute2ProductId, (id) => update({ flute2ProductId: id, flute2Gsm: extractGsmFromProduct(id, current.flute2Gsm) }))}
                     </div>
                   </div>
                 </>
