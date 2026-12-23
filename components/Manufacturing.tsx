@@ -2848,6 +2848,199 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         </div>
       )}
 
+      {/* ===================== MODAL: ADD PRODUCTION PLAN ===================== */}
+      {showPlanModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl text-right overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between p-5 border-b bg-purple-700 text-white">
+              <div>
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <span>📅</span>
+                  <span>إضافة خطة تشغيل وإنتاج جديدة</span>
+                </h2>
+                <span className="text-xs text-purple-200 font-mono">كود الخطة: {planForm.code}</span>
+              </div>
+              <button onClick={() => setShowPlanModal(false)} className="text-white hover:text-purple-200 text-2xl">✕</button>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block font-bold text-gray-700 mb-1">اسم خطة التشغيل *</label>
+                  <input
+                    type="text"
+                    value={planForm.name || ''}
+                    onChange={e => setPlanForm(p => ({ ...p, name: e.target.value }))}
+                    placeholder="مثال: خطة إنتاج طلبية مطعم زيزو - الأسبوع الرابع"
+                    className="w-full p-2.5 border border-gray-300 rounded-xl bg-white font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">العميل المستهدف (اختياري)</label>
+                  <select
+                    value={planForm.customerId || ''}
+                    onChange={e => setPlanForm(p => ({ ...p, customerId: e.target.value }))}
+                    className="w-full p-2.5 border border-gray-300 rounded-xl bg-white font-semibold"
+                  >
+                    <option value="">-- خطة إنتاج عامة / مخزون --</option>
+                    {customers.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">من تاريخ</label>
+                  <input
+                    type="date"
+                    value={planForm.fromDate || planForm.date || ''}
+                    onChange={e => setPlanForm(p => ({ ...p, fromDate: e.target.value }))}
+                    className="w-full p-2.5 border border-gray-300 rounded-xl bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">إلى تاريخ (التسليم المستهدف)</label>
+                  <input
+                    type="date"
+                    value={planForm.toDate || ''}
+                    onChange={e => setPlanForm(p => ({ ...p, toDate: e.target.value }))}
+                    className="w-full p-2.5 border border-gray-300 rounded-xl bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">مستودع الاستلام</label>
+                  <select
+                    value={planForm.warehouseId || ''}
+                    onChange={e => setPlanForm(p => ({ ...p, warehouseId: e.target.value }))}
+                    className="w-full p-2.5 border border-gray-300 rounded-xl bg-white font-semibold"
+                  >
+                    {warehouses.map(w => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">وصف / ملاحظات الخطة</label>
+                <input
+                  type="text"
+                  value={planForm.description || ''}
+                  onChange={e => setPlanForm(p => ({ ...p, description: e.target.value }))}
+                  placeholder="ملاحظات عامة للخطة أو أولويات التشغيل..."
+                  className="w-full p-2.5 border border-gray-300 rounded-xl bg-white"
+                />
+              </div>
+
+              {/* Plan Items */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-bold text-sm text-gray-800 flex items-center gap-1.5">
+                    <span>📦</span>
+                    <span>المنتجات المطلوب إنتاجها في الخطة ({(planForm.items || []).length})</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={handleAddPlanItem}
+                    className="bg-purple-50 hover:bg-purple-100 text-purple-700 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-purple-200"
+                  >
+                    <span>+</span>
+                    <span>إضافة صنف للخطة</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-gray-200">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
+                      <tr>
+                        <th className="p-3">المنتج التام</th>
+                        <th className="p-3">قائمة المواد (BOM)</th>
+                        <th className="p-3 w-36 text-center">الكمية المطلوبة</th>
+                        <th className="p-3 w-12 text-center"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {(planForm.items || []).map((item, idx) => (
+                        <tr key={idx} className="hover:bg-gray-50">
+                          <td className="p-2">
+                            <select
+                              value={item.productId}
+                              onChange={e => handlePlanItemChange(idx, 'productId', e.target.value)}
+                              className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
+                            >
+                              <option value="">-- اختر المنتج --</option>
+                              {products.map(p => (
+                                <option key={p.id} value={p.id}>{p.name} ({p.unit})</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <select
+                              value={item.bomId || ''}
+                              onChange={e => handlePlanItemChange(idx, 'bomId', e.target.value)}
+                              className="w-full p-2 border border-gray-300 rounded-lg bg-white font-semibold"
+                            >
+                              <option value="">-- اختر قائمة المواد (BOM) --</option>
+                              {billsOfMaterials.filter(b => b.status === 'active').map(b => (
+                                <option key={b.id} value={b.id}>{b.name} ({b.outputProductName})</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              min="1"
+                              value={item.quantity || 1}
+                              onChange={e => handlePlanItemChange(idx, 'quantity', Math.max(1, Number(e.target.value) || 1))}
+                              className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
+                            />
+                          </td>
+                          <td className="p-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePlanItem(idx)}
+                              className="text-red-500 hover:text-red-700 font-bold"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {(planForm.items || []).length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="p-6 text-center text-gray-400">
+                            اضغط على «+ إضافة صنف للخطة» لإضافة المنتجات المطلوب إنتاجها
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end items-center gap-2 p-4 border-t bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setShowPlanModal(false)}
+                className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-xl text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleSavePlan}
+                className="px-6 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-xs font-bold shadow-md"
+              >
+                حفظ خطة التشغيل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===================== MODAL: VIEW PRODUCTION PLAN ===================== */}
       {viewingPlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
