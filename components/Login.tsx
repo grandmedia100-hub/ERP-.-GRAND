@@ -3,26 +3,24 @@ import type { User } from '../types.ts';
 
 interface LoginProps {
   users: User[];
-  onLogin: (user: User) => void;
+  onLogin: (user: User, rememberMe?: boolean) => void;
 }
 
 const Login: React.FC<LoginProps> = ({ users, onLogin }) => {
-  const [username, setUsername] = useState(users[0]?.username || 'admin');
-  const [password, setPassword] = useState(users.find(u => u.username === username)?.password || '123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    console.log("Login component rendered with users:", users);
-    // Update password when username changes if it matches one of our users
-    const user = users.find(u => u.username === username);
-    if (user) setPassword(user.password);
-  }, [username, users]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    const user = users.find(u => u.username === username && u.password === password);
+    const cleanUser = username.trim().toLowerCase();
+    const user = users.find(
+      u => u.username.trim().toLowerCase() === cleanUser && u.password === password
+    );
     if (user) {
-      onLogin(user);
+      setError('');
+      onLogin(user, rememberMe);
     } else {
       setError('خطأ في اسم المستخدم أو كلمة المرور');
     }
@@ -41,39 +39,46 @@ const Login: React.FC<LoginProps> = ({ users, onLogin }) => {
           <p className="text-blue-200/70 text-sm">نظام إدارة الموارد المتكامل</p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-6">
+        <form onSubmit={handleLogin} className="space-y-5" autoComplete="on">
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-blue-100 block mr-1">اختر المستخدم</label>
-            <div className="relative group">
-              <select
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all cursor-pointer"
-                value={username}
-                onChange={e => setUsername(e.target.value)}
-              >
-                {users.map(u => (
-                  <option key={u.id} value={u.username} className="bg-slate-800 text-white">
-                    {u.fullName} ({u.role})
-                  </option>
-                ))}
-              </select>
-              <div className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none text-blue-300">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                </svg>
-              </div>
-            </div>
+            <label htmlFor="login-username" className="text-sm font-semibold text-blue-100 block mr-1">اسم المستخدم</label>
+            <input
+              id="login-username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              required
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-blue-200/40 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              placeholder="أدخل اسم المستخدم"
+            />
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-blue-100 block mr-1">كلمة المرور</label>
+            <label htmlFor="login-password" className="text-sm font-semibold text-blue-100 block mr-1">كلمة المرور</label>
             <input
+              id="login-password"
+              name="password"
               type="password"
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-blue-200/30 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+              autoComplete="current-password"
+              required
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-blue-200/40 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder="••••••••"
             />
           </div>
+
+          <label className="flex items-center gap-2 text-xs text-blue-100/90 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={e => setRememberMe(e.target.checked)}
+              className="w-4 h-4 rounded accent-blue-500"
+            />
+            <span>حفظ تسجيل الدخول على هذا الجهاز (يعمل تلقائياً في المرات القادمة)</span>
+          </label>
 
           {error && (
             <div className="bg-red-500/20 border border-red-500/50 text-red-200 text-sm px-4 py-2 rounded-lg text-center animate-shake">

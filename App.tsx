@@ -464,9 +464,12 @@ const App: React.FC = () => {
     // Auth State (Positioned before theme to ensure user & branch theme isolation)
     const [currentUser, setCurrentUser] = useState<User | null>(() => {
         try {
-            const saved = window.localStorage.getItem('currentUser');
+            const saved = window.localStorage.getItem('currentUser') || window.sessionStorage.getItem('currentUser');
             return saved ? JSON.parse(saved) : null;
         } catch { return null; }
+    });
+    const [rememberSession, setRememberSession] = useState<boolean>(() => {
+        return !!window.localStorage.getItem('currentUser');
     });
 
     // Theme key scoped uniquely to user and branch: e.g. themeSettings_USR-ADMIN_main
@@ -791,11 +794,19 @@ const App: React.FC = () => {
 
     useEffect(() => {
         if (currentUser) {
-            window.localStorage.setItem('currentUser', JSON.stringify(currentUser));
+            const serialized = JSON.stringify(currentUser);
+            if (rememberSession) {
+                window.localStorage.setItem('currentUser', serialized);
+                window.sessionStorage.removeItem('currentUser');
+            } else {
+                window.sessionStorage.setItem('currentUser', serialized);
+                window.localStorage.removeItem('currentUser');
+            }
         } else {
             window.localStorage.removeItem('currentUser');
+            window.sessionStorage.removeItem('currentUser');
         }
-    }, [currentUser]);
+    }, [currentUser, rememberSession]);
 
     // SERVER SYNC LAYER
     useEffect(() => {
@@ -994,7 +1005,15 @@ const App: React.FC = () => {
 
     // Render Logic
     if (!currentUser) {
-        return <Login users={users} onLogin={setCurrentUser} />;
+        return (
+            <Login
+                users={users}
+                onLogin={(user, remember = true) => {
+                    setRememberSession(remember);
+                    setCurrentUser(user);
+                }}
+            />
+        );
     }
 
     const renderPageContent = () => {
