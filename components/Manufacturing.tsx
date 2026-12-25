@@ -10,6 +10,7 @@ import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalcu
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
 import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
+import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
 import {
   REEL_WIDTH_PRESETS,
   getPlanItemMaterialsSummary,
@@ -344,6 +345,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         createdAt: new Date().toISOString()
       };
       setProductionPlans(prev => [plan, ...prev]);
+      recordDocumentCreator(plan.code);
       logAction(`إضافة خطة تشغيل: ${plan.name}`);
       alert('✅ تم حفظ خطة التشغيل بنجاح');
     }
@@ -725,6 +727,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         createdAt: new Date().toISOString()
       };
       setProductionOrders(prev => [order, ...prev]);
+      recordDocumentCreator(order.code);
       logAction(`إنشاء أمر تصنيع: ${order.code} (${order.name})`);
       alert('✅ تم إنشاء أمر التصنيع بنجاح');
     }
@@ -1200,6 +1203,12 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                         <div className="text-xs font-mono text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded inline-block mt-0.5">
                           {order.code}
                         </div>
+                        {(() => {
+                          const creator = getDocumentCreator(order.code);
+                          return creator ? (
+                            <div className="text-[10px] text-indigo-700 font-bold mt-0.5">👤 {creator}</div>
+                          ) : null;
+                        })()}
                       </td>
                       <td className="p-4">
                         <div className="font-bold text-gray-800">{order.outputProductName || '—'}</div>
@@ -1460,6 +1469,12 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                         <div className="text-xs font-mono text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded inline-block mt-0.5">
                           {plan.code}
                         </div>
+                        {(() => {
+                          const creator = getDocumentCreator(plan.code);
+                          return creator ? (
+                            <div className="text-[10px] text-indigo-700 font-bold mt-0.5">👤 {creator}</div>
+                          ) : null;
+                        })()}
                       </td>
                       <td className="p-4 text-gray-700 font-semibold">{plan.customerName || 'خطة إنتاج عامة'}</td>
                       <td className="p-4 text-xs text-gray-600">

@@ -49,6 +49,7 @@ import {
     syncActiveCompanyInfoMirror,
     saveBranchCompanyInfo,
 } from './utils/companyInfoHelper.ts';
+import { syncDocCreatorsFromCloud } from './utils/userStamp.ts';
 
 // --- Utility Hooks (Outside Component) ---
 
@@ -437,10 +438,15 @@ const App: React.FC = () => {
         };
 
         syncBranchCompanyFromCloud();
-        window.addEventListener('erp:cloud-refresh', syncBranchCompanyFromCloud);
+        syncDocCreatorsFromCloud();
+        const onRefreshAll = () => {
+            syncBranchCompanyFromCloud();
+            syncDocCreatorsFromCloud();
+        };
+        window.addEventListener('erp:cloud-refresh', onRefreshAll);
         return () => {
             active = false;
-            window.removeEventListener('erp:cloud-refresh', syncBranchCompanyFromCloud);
+            window.removeEventListener('erp:cloud-refresh', onRefreshAll);
         };
     }, [currentBranchId, branches]);
 

@@ -7,6 +7,7 @@ import SupplierStatementModal from './SupplierStatementModal.tsx';
 import { showNotification } from '../services/notificationService.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
+import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
 
 interface PurchasesProps {
   invoices: PurchaseInvoice[];
@@ -220,6 +221,7 @@ const Purchases: React.FC<PurchasesProps> = ({
     } else {
       // CREATE MODE
       setInvoices(prevInvoices => [...prevInvoices, newInvoice]);
+      recordDocumentCreator(newId, currentUser?.fullName || currentUser?.username);
     }
 
     // Calculate Splits (Inventory vs Expenses)
@@ -1087,6 +1089,12 @@ const Purchases: React.FC<PurchasesProps> = ({
                         </span>
                       )}
                     </div>
+                    {(() => {
+                      const creator = getDocumentCreator(invoice.id);
+                      return creator ? (
+                        <div className="text-[10px] text-indigo-700 font-bold font-sans mt-0.5">👤 {creator}</div>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="p-3 text-sm text-gray-700 font-medium">{invoice.supplierName}</td>
                   <td className="p-3 text-sm text-gray-600 font-medium">{invoice.companyName || suppliers.find(s => s.id === invoice.supplierId)?.companyName || '-'}</td>

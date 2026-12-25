@@ -9,6 +9,7 @@ import { showNotification } from '../services/notificationService.ts';
 import { generateInvoiceWhatsAppText, openWhatsAppWithMessage } from '../utils/whatsappHelper.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openHtmlWithPopupFallback, openReportExportWindow } from '../utils/reportExportWindow.ts';
+import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
 
 interface SalesProps {
   invoices: SalesInvoice[];
@@ -224,6 +225,7 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
     } else {
       // CREATE MODE
       setInvoices(prevInvoices => [...prevInvoices, newInvoice]);
+      recordDocumentCreator(newId, currentUser?.fullName || currentUser?.username);
 
       // If it's an intercompany invoice, mirror it in the target branch!
       if (newInvoice.isIntercompany && newInvoice.targetBranchId) {
@@ -1253,7 +1255,15 @@ const Sales: React.FC<SalesProps> = ({ invoices, setInvoices, customers, product
             <tbody className="divide-y divide-gray-100">
               {filteredInvoices.map((invoice) => (
                 <tr key={invoice.id} className={`hover:bg-theme-bg ${invoice.status === 'voided' ? 'bg-red-50' : ''}`}>
-                  <td className="p-3 text-sm text-gray-700">{invoice.id}</td>
+                  <td className="p-3 text-sm text-gray-700">
+                    <div className="font-semibold">{invoice.id}</div>
+                    {(() => {
+                      const creator = getDocumentCreator(invoice.id);
+                      return creator ? (
+                        <div className="text-[10px] text-indigo-700 font-bold mt-0.5">👤 {creator}</div>
+                      ) : null;
+                    })()}
+                  </td>
                   <td className="p-3 text-sm text-gray-700">{invoice.customerName}</td>
                   <td className="p-3 text-sm text-gray-600">{invoice.companyName || '-'}</td>
                   <td className="p-3 text-sm text-gray-700" style={{ direction: 'ltr', textAlign: 'right' }}>{invoice.date}</td>

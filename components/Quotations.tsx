@@ -7,6 +7,7 @@ import { getPrintSettings } from '../utils/printEngine.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openHtmlWithPopupFallback } from '../utils/reportExportWindow.ts';
 import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
+import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
 
 interface QuotationsProps {
     quotations: Quotation[];
@@ -113,6 +114,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
 
             // Prepend new version so it appears at the top, leaving old versions intact!
             setQuotations(prev => [newQuoteVersion, ...prev]);
+            recordDocumentCreator(newVersionId);
             logAction(`إنشاء إصدار معدل جديد لعرض السعر: ${newVersionId} (الأصل: ${baseId})`);
         } else {
             const newId = generateNextSequence('quotations', quotations);
@@ -124,6 +126,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                 updatedAt: now
             } as Quotation;
             setQuotations(prev => [newQuote, ...prev]);
+            recordDocumentCreator(newId);
             logAction(`إنشاء عرض سعر جديد: ${newId}`);
         }
         setIsModalOpen(false);
@@ -1202,6 +1205,12 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                             </span>
                                         )}
                                     </div>
+                                    {(() => {
+                                        const creator = getDocumentCreator(q.id);
+                                        return creator ? (
+                                            <div className="text-[10px] text-indigo-700 font-bold mt-0.5">👤 بواسطة: {creator}</div>
+                                        ) : null;
+                                    })()}
                                 </td>
                                 <td className="p-3">{q.customerName}</td>
                                 <td className="p-3">{q.date}</td>
