@@ -10,7 +10,7 @@ import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalcu
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
 import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
-import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
+import { recordDocumentCreator, getDocumentCreator, useDocCreatorsVersion } from '../utils/userStamp.ts';
 import {
   REEL_WIDTH_PRESETS,
   getPlanItemMaterialsSummary,
@@ -78,6 +78,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     return currentUser.permissions ? currentUser.permissions.includes(perm) : false;
   };
   const [activeTab, setActiveTab] = useState<'orders' | 'bom' | 'plans'>('orders');
+  useDocCreatorsVersion();
 
   // ---- Filtering & Search ----
   const [searchQuery, setSearchQuery] = useState('');
@@ -1191,6 +1192,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                     <th className="p-4 text-xs font-bold text-emerald-900">العميل / التواريخ</th>
                     <th className="p-4 text-xs font-bold text-emerald-900">إجمالي التكلفة</th>
                     <th className="p-4 text-xs font-bold text-emerald-900">تكلفة الوحدة</th>
+                    <th className="p-4 text-xs font-bold text-emerald-900">المُنشئ</th>
                     <th className="p-4 text-xs font-bold text-emerald-900">الحالة</th>
                     <th className="p-4 text-xs font-bold text-emerald-900 text-center">إجراءات وتحكم</th>
                   </tr>
@@ -1239,6 +1241,16 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                       </td>
                       <td className="p-4 font-semibold text-gray-700">
                         {(order.unitCost || 0).toFixed(2)} ج.م
+                      </td>
+                      <td className="p-4">
+                        {(() => {
+                          const creator = getDocumentCreator(order.code);
+                          return creator ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              👤 {creator}
+                            </span>
+                          ) : <span className="text-gray-400 text-xs">—</span>;
+                        })()}
                       </td>
                       <td className="p-4">
                         {statusBadge(order.status)}

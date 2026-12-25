@@ -49,7 +49,7 @@ import {
     syncActiveCompanyInfoMirror,
     saveBranchCompanyInfo,
 } from './utils/companyInfoHelper.ts';
-import { syncDocCreatorsFromCloud } from './utils/userStamp.ts';
+import { syncDocCreatorsFromCloud, backfillCreatorsFromLogs } from './utils/userStamp.ts';
 
 // --- Utility Hooks (Outside Component) ---
 
@@ -453,6 +453,12 @@ const App: React.FC = () => {
     // Global States (Synced via Cloud)
     const [users, setUsers] = useServerState<User>(initialData.users || [], 'users', 'users');
     const [logs, setLogs] = useServerState<any>(initialData.logs || [], 'logs', 'logs');
+
+    useEffect(() => {
+        if (logs && logs.length > 0) {
+            backfillCreatorsFromLogs(logs);
+        }
+    }, [logs]);
 
     // Auto-seed default users if cloud users table is empty
     useEffect(() => {

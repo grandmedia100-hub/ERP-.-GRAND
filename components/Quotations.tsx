@@ -7,7 +7,7 @@ import { getPrintSettings } from '../utils/printEngine.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openHtmlWithPopupFallback } from '../utils/reportExportWindow.ts';
 import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
-import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
+import { recordDocumentCreator, getDocumentCreator, useDocCreatorsVersion } from '../utils/userStamp.ts';
 
 interface QuotationsProps {
     quotations: Quotation[];
@@ -47,6 +47,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingQuote, setEditingQuote] = useState<Quotation | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
+    useDocCreatorsVersion();
 
     // Calculator State
     const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
@@ -1185,6 +1186,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                             <th className="p-3">تاريخ العرض</th>
                             <th className="p-3">وقت الإنشاء / التعديل</th>
                             <th className="p-3">القيمة</th>
+                            <th className="p-3">المُنشئ</th>
                             <th className="p-3">الحالة</th>
                             <th className="p-3">إجراءات</th>
                         </tr>
@@ -1233,6 +1235,16 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                                     })()}
                                 </td>
                                 <td className="p-3 font-bold text-blue-600">{(Number(q.total) || 0).toLocaleString()} ج.م</td>
+                                <td className="p-3">
+                                    {(() => {
+                                        const creator = getDocumentCreator(q.id);
+                                        return creator ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                👤 {creator}
+                                            </span>
+                                        ) : <span className="text-gray-400 text-xs">—</span>;
+                                    })()}
+                                </td>
                                 <td className="p-3">
                                     <span className={`px-2 py-1 rounded-full text-xs ${q.status === 'accepted' ? 'bg-green-100 text-green-800' :
                                         q.status === 'rejected' ? 'bg-red-100 text-red-800' :

@@ -7,7 +7,7 @@ import SupplierStatementModal from './SupplierStatementModal.tsx';
 import { showNotification } from '../services/notificationService.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
-import { recordDocumentCreator, getDocumentCreator } from '../utils/userStamp.ts';
+import { recordDocumentCreator, getDocumentCreator, useDocCreatorsVersion } from '../utils/userStamp.ts';
 
 interface PurchasesProps {
   invoices: PurchaseInvoice[];
@@ -52,6 +52,7 @@ const Purchases: React.FC<PurchasesProps> = ({
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<PurchaseInvoice | null>(null);
+  useDocCreatorsVersion();
 
   // Handle incoming converted data (e.g. from PO)
   React.useEffect(() => {
@@ -1073,6 +1074,7 @@ const Purchases: React.FC<PurchasesProps> = ({
                 <th className="p-3 text-sm font-semibold tracking-wide">التاريخ</th>
                 <th className="p-3 text-sm font-semibold tracking-wide">طريقة السداد</th>
                 <th className="p-3 text-sm font-semibold tracking-wide">{isReturnsMode ? 'قيمة المرتجع' : 'الإجمالي'}</th>
+                <th className="p-3 text-sm font-semibold tracking-wide">المُنشئ</th>
                 <th className="p-3 text-sm font-semibold tracking-wide">الحالة</th>
                 <th className="p-3 text-sm font-semibold tracking-wide">إجراءات</th>
               </tr>
@@ -1112,6 +1114,16 @@ const Purchases: React.FC<PurchasesProps> = ({
                     ) : (
                       `${(Number(invoice.total) || 0).toLocaleString('en-US')} ج.م`
                     )}
+                  </td>
+                  <td className="p-3 text-sm">
+                    {(() => {
+                      const creator = getDocumentCreator(invoice.id);
+                      return creator ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          👤 {creator}
+                        </span>
+                      ) : <span className="text-gray-400 text-xs">—</span>;
+                    })()}
                   </td>
                   <td className="p-3 text-sm">
                     {invoice.status === 'voided' ? (
