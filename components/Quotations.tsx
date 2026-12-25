@@ -6,6 +6,7 @@ import QuoteCalculatorModal from './QuoteCalculatorModal.tsx';
 import { getPrintSettings } from '../utils/printEngine.ts';
 import { generateNextSequence } from '../utils/sequenceManager.ts';
 import { openHtmlWithPopupFallback } from '../utils/reportExportWindow.ts';
+import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
 
 interface QuotationsProps {
     quotations: Quotation[];
@@ -169,8 +170,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
     };
 
     const handlePrint = (quote: Quotation, autoFormat?: 'pdf' | 'image') => {
-        const companyInfoString = localStorage.getItem('companyInfo');
-        const companyInfo: CompanyInfo = companyInfoString ? JSON.parse(companyInfoString) : { name: 'Company', logo: '', address: '', phone: '' };
+        const companyInfo: CompanyInfo = getActiveCompanyInfo();
         const printSettings = getPrintSettings();
 
         const safeFileBase = `عرض_سعر_${quote.id || 'quote'}_${(quote.customerName || 'عميل').replace(/[\\/:*?"<>|\r\n]+/g, '_')}`;

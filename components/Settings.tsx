@@ -7,6 +7,11 @@ import ConnectionSettings from './ConnectionSettings.tsx';
 import PrintSettingsModal from './PrintSettingsModal.tsx';
 import NumberingSequenceModal from './NumberingSequenceModal.tsx';
 import { scanBrowserLocalData, migrateDiscoveredDataToCloud } from '../utils/localDataScanner.ts';
+import {
+  getActiveBranchId,
+  getActiveCompanyInfo,
+  saveBranchCompanyInfo,
+} from '../utils/companyInfoHelper.ts';
 
 const WALLPAPER_PRESETS = [
   { id: 'office', name: 'أبراج وأعمال حديثة', url: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=1920' },
@@ -65,6 +70,7 @@ interface SettingsProps {
   accounts: Account[];
   setAccounts: React.Dispatch<React.SetStateAction<Account[]>>;
   expenses?: any[];
+  currentBranchId?: string;
 }
 
 const Settings: React.FC<SettingsProps> = ({
@@ -88,7 +94,9 @@ const Settings: React.FC<SettingsProps> = ({
   accounts,
   setAccounts,
   expenses = [],
+  currentBranchId,
 }) => {
+  const activeBranchId = currentBranchId || getActiveBranchId();
   // --- State for Company Info ---
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>({
     name: '',
@@ -203,42 +211,43 @@ const Settings: React.FC<SettingsProps> = ({
     }
   };
 
-  // --- Load Initial Data ---
+  // --- Load Initial Data (per-branch) ---
   useEffect(() => {
-    const savedInfo = localStorage.getItem('companyInfo');
-    if (savedInfo) {
-      setCompanyInfo(JSON.parse(savedInfo));
-    }
-  }, []);
-
-  // --- Save Company Info ---
-  useEffect(() => {
-    if (companyInfo.name) {
-      localStorage.setItem('companyInfo', JSON.stringify(companyInfo));
-    }
-  }, [companyInfo]);
+    setCompanyInfo(getActiveCompanyInfo(activeBranchId));
+    const onUpdated = () => {
+      setCompanyInfo(getActiveCompanyInfo(activeBranchId));
+    };
+    window.addEventListener('erp:company-info-updated', onUpdated);
+    return () => window.removeEventListener('erp:company-info-updated', onUpdated);
+  }, [activeBranchId]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
-    setCompanyInfo({
+    const next = {
       ...companyInfo,
       [name]: type === 'number' ? parseFloat(value) || 0 : value
-    });
+    };
+    setCompanyInfo(next);
+    if (next.name) {
+      saveBranchCompanyInfo(activeBranchId, next, false);
+    }
   };
 
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const reader = new FileReader();
       reader.onload = (event) => {
-        setCompanyInfo({ ...companyInfo, logo: event.target?.result as string });
+        const next = { ...companyInfo, logo: event.target?.result as string };
+        setCompanyInfo(next);
+        saveBranchCompanyInfo(activeBranchId, next, true);
       };
       reader.readAsDataURL(e.target.files[0]);
     }
   };
 
   const handleSaveSettings = () => {
-    localStorage.setItem('companyInfo', JSON.stringify(companyInfo));
-    setSuccessMessage('تم حفظ الإعدادات بنجاح!');
+    saveBranchCompanyInfo(activeBranchId, companyInfo, true);
+    setSuccessMessage('تم حفظ إعدادات الفرع ومزامنتها سحابياً بنجاح!');
     setTimeout(() => setSuccessMessage(''), 3000);
   };
 

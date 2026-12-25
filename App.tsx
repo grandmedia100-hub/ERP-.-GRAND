@@ -43,6 +43,12 @@ import { subscribeToSupabaseRealtime } from './services/supabaseClient.ts';
 import { scanBrowserLocalData, LocalScanResult } from './utils/localDataScanner.ts';
 import LocalDataMigrationModal from './components/LocalDataMigrationModal.tsx';
 import { PAGE_TITLES, getPageUrl, getInitialPageFromUrl } from './utils/navigation.ts';
+import {
+    getBranchCompanyInfoKvKey,
+    getActiveCompanyInfo,
+    syncActiveCompanyInfoMirror,
+    saveBranchCompanyInfo,
+} from './utils/companyInfoHelper.ts';
 
 // --- Utility Hooks (Outside Component) ---
 
@@ -407,6 +413,36 @@ const App: React.FC = () => {
             setAccounts(initialData.accounts.map(a => ({ ...a, branchId: currentBranchId })));
         }
     }, [currentBranchId, accounts.length]);
+
+    // Sync active branch CompanyInfo (logo, name, address, phone) locally & from Supabase
+    useEffect(() => {
+        let active = true;
+        const activeBranch = branches.find(b => b.id === currentBranchId);
+        const localInfo = syncActiveCompanyInfoMirror(currentBranchId, activeBranch?.name);
+
+        const syncBranchCompanyFromCloud = () => {
+            const kvKey = getBranchCompanyInfoKvKey(currentBranchId);
+            apiService.request('/api/kv/' + kvKey).then((cloudInfo: any) => {
+                if (!active) return;
+                if (cloudInfo && typeof cloudInfo === 'object' && !Array.isArray(cloudInfo) && cloudInfo.name) {
+                    saveBranchCompanyInfo(currentBranchId, cloudInfo, false);
+                } else if (localInfo && localInfo.name && localInfo.name !== 'Company' && localInfo.name !== 'فرع') {
+                    // Seed cloud with existing local branch info if cloud has none yet
+                    apiService.request('/api/kv/' + kvKey, {
+                        method: 'POST',
+                        body: JSON.stringify(localInfo),
+                    }).catch(() => {});
+                }
+            }).catch(() => {});
+        };
+
+        syncBranchCompanyFromCloud();
+        window.addEventListener('erp:cloud-refresh', syncBranchCompanyFromCloud);
+        return () => {
+            active = false;
+            window.removeEventListener('erp:cloud-refresh', syncBranchCompanyFromCloud);
+        };
+    }, [currentBranchId, branches]);
 
     // Global States (Synced via Cloud)
     const [users, setUsers] = useServerState<User>(initialData.users || [], 'users', 'users');
@@ -1187,6 +1223,7 @@ const App: React.FC = () => {
                 purchaseInvoices={purchaseInvoices} setPurchaseInvoices={setPurchaseInvoices}
                 journalEntries={journalEntries} setJournalEntries={setJournalEntries}
                 accounts={accounts} setAccounts={setAccounts}
+                currentBranchId={currentBranchId}
             />;
         }
         if (activePage === 'accountingSettings' && (hasPermission('access_settings') || hasPermission('manage_accounting_settings'))) {

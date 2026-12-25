@@ -16,6 +16,7 @@ const SupplierStatementModal: React.FC<SupplierStatementModalProps> = ({ onClose
     const [selectedSupplierId, setSelectedSupplierId] = useState<string>(initialSupplierId || '');
     const [startDate, setStartDate] = useState<string>('2024-01-01');
     const [endDate, setEndDate] = useState<string>(new Date().toISOString().split('T')[0]);
+    const [statementMode, setStatementMode] = useState<'detailed' | 'summary'>('detailed');
     const [previewInvoice, setPreviewInvoice] = useState<PurchaseInvoice | null>(null);
 
     const statementData = useMemo(() => {
@@ -29,6 +30,19 @@ const SupplierStatementModal: React.FC<SupplierStatementModalProps> = ({ onClose
         // For suppliers: Invoices are credit (we owe them), payments are debit (we paid)
         const allTransactions = [
             ...supplierInvoices.flatMap(inv => {
+                if (statementMode === 'summary') {
+                    return [{
+                        id: inv.id,
+                        invoiceId: inv.id,
+                        date: inv.date,
+                        type: 'invoice' as const,
+                        description: `فاتورة مشتريات #${inv.id}`,
+                        debit: 0,
+                        credit: Number(inv.total) || 0,
+                        originalObject: inv,
+                        isSubItem: false
+                    }];
+                }
                 const rawItems = Array.isArray(inv.items)
                     ? inv.items
                     : (typeof inv.items === 'string' ? (() => { try { return JSON.parse(inv.items); } catch { return []; } })() : []);
@@ -119,7 +133,7 @@ const SupplierStatementModal: React.FC<SupplierStatementModalProps> = ({ onClose
             closingBalance: runningBalance
         };
 
-    }, [selectedSupplierId, suppliers, invoices, payments, startDate, endDate]);
+    }, [selectedSupplierId, suppliers, invoices, payments, startDate, endDate, statementMode]);
 
     useEffect(() => {
         const handleEsc = (event: KeyboardEvent) => {
@@ -291,6 +305,26 @@ const SupplierStatementModal: React.FC<SupplierStatementModalProps> = ({ onClose
                         <div>
                             <label htmlFor="end-date" className="block text-sm font-medium text-gray-700 mb-1">إلى تاريخ:</label>
                             <input type="date" id="end-date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full p-2 border border-gray-300 rounded-md shadow-sm" />
+                        </div>
+                    </div>
+
+                    <div className="mb-4 flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-gray-600">نوع كشف الحساب:</span>
+                        <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => setStatementMode('detailed')}
+                                className={`px-3 py-1.5 rounded-md font-bold transition-colors ${statementMode === 'detailed' ? 'bg-green-600 text-white shadow-xs' : 'text-gray-700 hover:bg-white'}`}
+                            >
+                                📄 كشف حساب تفصيلي (بالأصناف)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStatementMode('summary')}
+                                className={`px-3 py-1.5 rounded-md font-bold transition-colors ${statementMode === 'summary' ? 'bg-green-600 text-white shadow-xs' : 'text-gray-700 hover:bg-white'}`}
+                            >
+                                📑 كشف حساب إجمالي (إجمالي الفواتير)
+                            </button>
                         </div>
                     </div>
 

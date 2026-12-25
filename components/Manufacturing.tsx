@@ -9,6 +9,7 @@ import ManufacturingOrderSpecsSection from './ManufacturingOrderSpecsSection.tsx
 import BOMTechnicalCalculator, { loadDefaultBOMSpecs } from './BOMTechnicalCalculator.tsx';
 import { openReportExportWindow } from '../utils/reportExportWindow.ts';
 import { buildSupervisorJobSheetHtml, createDefaultOrderSpecs, recalculateOrderSpecs } from '../utils/supervisorJobSheet.ts';
+import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
 import {
   REEL_WIDTH_PRESETS,
   getPlanItemMaterialsSummary,
@@ -294,11 +295,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   };
 
   const handlePrintPlanSchedule = (plan: ProductionPlan, autoAction: 'none' | 'print' = 'none') => {
-    let companyInfo: any = undefined;
-    try {
-      const raw = localStorage.getItem('companyInfo');
-      if (raw) companyInfo = JSON.parse(raw);
-    } catch {}
+    const companyInfo = getActiveCompanyInfo();
     const html = buildPlanReelScheduleHtml(plan, billsOfMaterials, products, companyInfo);
     openReportExportWindow(html, {
       title: `جدول خطة التشغيل - ${plan.code}`,
@@ -413,11 +410,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [orderSubTab, setOrderSubTab] = useState<'materials' | 'specs' | 'expenses' | 'operations' | 'scraps'>('materials');
 
   const handleExportSupervisorSheet = (order: ProductionOrder) => {
-    let companyInfo: any = undefined;
-    try {
-      const raw = localStorage.getItem('companyInfo');
-      if (raw) companyInfo = JSON.parse(raw);
-    } catch {}
+    const companyInfo = getActiveCompanyInfo();
     const html = buildSupervisorJobSheetHtml(order, companyInfo);
     const win = openReportExportWindow(html, {
       title: `كارت تشغيل المشرف - ${order.code}`,
