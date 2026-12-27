@@ -1,4 +1,4 @@
-import type { CompanyInfo } from '../types.ts';
+import type { CompanyInfo, Product, Warehouse } from '../types.ts';
 import apiService from '../services/api.ts';
 
 export function getActiveBranchId(): string {
@@ -101,4 +101,41 @@ export function saveBranchCompanyInfo(branchId: string, info: CompanyInfo, syncT
       console.warn('Failed to sync branch companyInfo to cloud:', err?.message || err);
     });
   }
+}
+
+export function getActiveBranchWarehouses(products: Product[] = []): Array<{ id: string; name: string }> {
+  const bid = getActiveBranchId();
+  const kvStorageKey = bid === 'main' ? 'kv_warehouses' : `kv_${bid}_warehouses`;
+  const map = new Map<string, string>();
+  try {
+    const raw = localStorage.getItem(kvStorageKey);
+    if (raw) {
+      const parsed: Warehouse[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach((w) => {
+          if (w?.id && w?.name) map.set(w.id, w.name);
+        });
+      }
+    }
+  } catch {}
+  products.forEach((p) => {
+    if (p?.warehouseId && !map.has(p.warehouseId)) {
+      map.set(p.warehouseId, p.warehouseName || p.warehouseId);
+    }
+  });
+  return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+}
+
+export function filterProductsByWarehouse(
+  products: Product[],
+  warehouseId: string,
+  warehouses: Array<{ id: string; name: string }> = []
+): Product[] {
+  if (!warehouseId) return products;
+  const selWh = warehouses.find((w) => w.id === warehouseId);
+  return products.filter((p) => {
+    if (p.warehouseId && p.warehouseId === warehouseId) return true;
+    if (selWh && p.warehouseName && p.warehouseName === selWh.name) return true;
+    return false;
+  });
 }

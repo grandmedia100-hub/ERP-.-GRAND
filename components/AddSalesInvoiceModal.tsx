@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Customer, Product, InvoiceItem, SalesInvoice, PaymentInstallment, SalesInvoicePrintOptions } from '../types.ts';
 import AlertModal from './AlertModal.tsx';
+import { getActiveBranchWarehouses, filterProductsByWarehouse } from '../utils/companyInfoHelper.ts';
 
 const DEFAULT_PRINT_OPTIONS: Required<SalesInvoicePrintOptions> = {
     showHeader: true,
@@ -67,6 +68,13 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
     // Search State
     const [customerSearchTerm, setCustomerSearchTerm] = useState('');
     const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+    const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
+
+    const branchWarehouses = useMemo(() => getActiveBranchWarehouses(products), [products]);
+    const warehouseFilteredProducts = useMemo(
+        () => filterProductsByWarehouse(products, selectedWarehouseId, branchWarehouses),
+        [products, selectedWarehouseId, branchWarehouses]
+    );
 
     const isEditing = !!invoiceToEdit && !!invoiceToEdit.id;
 
@@ -419,12 +427,12 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             aria-modal="true" role="dialog" onClick={onClose}
         >
             <datalist id="products-datalist-sales">
-                {products.map(p => (
+                {warehouseFilteredProducts.map(p => (
                     <option key={p.id} value={p.name}>{`كود: ${p.sku || p.id} | سعر: ${p.salePrice} | رصيد: ${p.quantity}`}</option>
                 ))}
             </datalist>
             <datalist id="products-codes-datalist-sales">
-                {products.map(p => (
+                {warehouseFilteredProducts.map(p => (
                     <option key={p.id} value={p.sku || p.id}>{`${p.name} (سعر: ${p.salePrice})`}</option>
                 ))}
             </datalist>
@@ -577,6 +585,24 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
                             </div>
                         </div>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
+                            <span>🏭</span>
+                            <label htmlFor="sales-warehouse-filter">تصفية الأصناف حسب المخزن:</label>
+                        </div>
+                        <select
+                            id="sales-warehouse-filter"
+                            value={selectedWarehouseId}
+                            onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                            className="p-1.5 px-3 border border-blue-300 rounded-lg bg-white text-xs font-bold text-gray-800 min-w-[220px]"
+                        >
+                            <option value="">كل المخازن ({products.length} صنف)</option>
+                            {branchWarehouses.map(wh => (
+                                <option key={wh.id} value={wh.id}>{wh.name}</option>
+                            ))}
+                        </select>
+                    </div>
 
                     <div className="overflow-x-auto border rounded-lg">
                         <table className="w-full text-right min-w-[700px]">

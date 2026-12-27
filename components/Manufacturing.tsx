@@ -79,6 +79,62 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   };
   const [activeTab, setActiveTab] = useState<'orders' | 'bom' | 'plans'>('orders');
   useDocCreatorsVersion();
+  const [showQuickProductModal, setShowQuickProductModal] = useState(false);
+  const [quickProductForm, setQuickProductForm] = useState({
+    name: '',
+    sku: '',
+    warehouseId: '',
+    productType: 'منتج تام',
+    unit: 'عدد',
+    costPrice: 0,
+    salePrice: 0,
+  });
+
+  const openQuickProductModal = () => {
+    let maxNum = 0;
+    products.forEach(p => {
+      const n = parseInt(String(p.sku || '').replace(/\D/g, ''), 10);
+      if (!isNaN(n) && n > maxNum && n < 1000000) maxNum = n;
+    });
+    const finishedWh = warehouses.find(w => /تام|جاهز|منتج/i.test(w.name)) || warehouses[0];
+    setQuickProductForm({
+      name: '',
+      sku: String(maxNum + 1),
+      warehouseId: finishedWh?.id || '',
+      productType: finishedWh && /خام/i.test(finishedWh.name) ? 'خام' : 'منتج تام',
+      unit: 'عدد',
+      costPrice: 0,
+      salePrice: 0,
+    });
+    setShowQuickProductModal(true);
+  };
+
+  const handleSaveQuickProduct = () => {
+    const cleanName = quickProductForm.name.trim();
+    if (!cleanName) return alert('يرجى إدخال اسم الصنف');
+    const wh = warehouses.find(w => w.id === quickProductForm.warehouseId);
+    const newProd: Product = {
+      id: `PROD-${Date.now()}`,
+      name: cleanName,
+      sku: quickProductForm.sku.trim() || String(Date.now()),
+      unit: quickProductForm.unit || 'عدد',
+      costPrice: Number(quickProductForm.costPrice) || 0,
+      salePrice: Number(quickProductForm.salePrice) || 0,
+      quantity: 0,
+      lowStockThreshold: 0,
+      warehouseId: quickProductForm.warehouseId || '',
+      warehouseName: wh?.name || '',
+      productType: quickProductForm.productType || 'منتج تام',
+    };
+    setProducts(prev => [newProd, ...prev]);
+    setBomForm(p => ({
+      ...p,
+      outputProductId: newProd.id,
+      name: p.name || `قائمة تشغيل: ${newProd.name}`,
+    }));
+    logAction(`تكويد صنف جديد سريع من قائمة التشغيل: ${newProd.name} (${newProd.sku})`);
+    setShowQuickProductModal(false);
+  };
 
   // ---- Filtering & Search ----
   const [searchQuery, setSearchQuery] = useState('');
@@ -1593,7 +1649,16 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
               {/* Product Info & BOM Name */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-200">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">المنتج النهائي المراد تصنيعه *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-gray-700">المنتج النهائي المراد تصنيعه *</label>
+                    <button
+                      type="button"
+                      onClick={openQuickProductModal}
+                      className="text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md font-bold"
+                    >
+                      + تكويد صنف جديد سريع
+                    </button>
+                  </div>
                   <select
                     className="w-full p-2.5 text-xs border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 font-semibold"
                     value={bomForm.outputProductId}
@@ -1609,7 +1674,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                   >
                     <option value="">-- اختر المنتج التام --</option>
                     {products.map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.code || 'بدون كود'})</option>
+                      <option key={p.id} value={p.id}>{p.name} ({p.sku || p.code || 'بدون كود'}){p.warehouseName ? ` - ${p.warehouseName}` : ''}</option>
                     ))}
                   </select>
                 </div>
@@ -1855,6 +1920,130 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 className="px-6 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 text-xs shadow-md transition-all"
               >
                 {editingBOMId ? 'حفظ التعديلات' : 'حفظ قائمة المواد'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== MODAL: QUICK AUTO-CODE PRODUCT ===================== */}
+      {showQuickProductModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md text-right overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b bg-emerald-700 text-white">
+              <h3 className="font-bold text-base">➕ تكويد وإضافة صنف جديد في مخزنه تلقائياً</h3>
+              <button onClick={() => setShowQuickProductModal(false)} className="text-white hover:text-emerald-200 text-xl">✕</button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">اسم الصنف *</label>
+                <input
+                  type="text"
+                  value={quickProductForm.name}
+                  onChange={e => setQuickProductForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="مثال: كرتونة سناكس 32×23"
+                  className="w-full p-2 border border-gray-300 rounded-lg font-semibold"
+                  autoFocus
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">الكود التلقائي (SKU)</label>
+                  <input
+                    type="text"
+                    value={quickProductForm.sku}
+                    onChange={e => setQuickProductForm(f => ({ ...f, sku: e.target.value }))}
+                    className="w-full p-2 border border-gray-300 rounded-lg font-mono font-bold text-center bg-gray-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">الوحدة</label>
+                  <select
+                    value={quickProductForm.unit}
+                    onChange={e => setQuickProductForm(f => ({ ...f, unit: e.target.value }))}
+                    className="w-full p-2 border border-gray-300 rounded-lg bg-white font-bold"
+                  >
+                    <option value="عدد">عدد</option>
+                    <option value="قطعة">قطعة</option>
+                    <option value="كرتونة">كرتونة</option>
+                    <option value="كيلو">كيلو</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">المخزن التابع له *</label>
+                  <select
+                    value={quickProductForm.warehouseId}
+                    onChange={e => {
+                      const whId = e.target.value;
+                      const wh = warehouses.find(w => w.id === whId);
+                      setQuickProductForm(f => ({
+                        ...f,
+                        warehouseId: whId,
+                        productType: wh && /خام/i.test(wh.name) ? 'خام' : 'منتج تام',
+                      }));
+                    }}
+                    className="w-full p-2 border border-gray-300 rounded-lg bg-white font-bold"
+                  >
+                    <option value="">-- اختر المخزن --</option>
+                    {warehouses.map(w => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">تصنيف الصنف</label>
+                  <select
+                    value={quickProductForm.productType}
+                    onChange={e => setQuickProductForm(f => ({ ...f, productType: e.target.value }))}
+                    className="w-full p-2 border border-gray-300 rounded-lg bg-white font-bold"
+                  >
+                    <option value="منتج تام">منتج تام</option>
+                    <option value="خام">مواد خام</option>
+                    <option value="نصف مصنع">نصف مصنع</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">سعر التكلفة التقديري</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={quickProductForm.costPrice || ''}
+                    onChange={e => setQuickProductForm(f => ({ ...f, costPrice: Number(e.target.value) || 0 }))}
+                    className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">سعر البيع</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={quickProductForm.salePrice || ''}
+                    onChange={e => setQuickProductForm(f => ({ ...f, salePrice: Number(e.target.value) || 0 }))}
+                    className="w-full p-2 border border-gray-300 rounded-lg text-center font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 p-4 border-t bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setShowQuickProductModal(false)}
+                className="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-xl text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveQuickProduct}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm"
+              >
+                حفظ وتكويد في المخزن
               </button>
             </div>
           </div>

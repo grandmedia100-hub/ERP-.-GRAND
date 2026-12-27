@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { Supplier, Product, InvoiceItem, PurchaseInvoice, Expense } from '../types.ts';
 import AlertModal from './AlertModal.tsx';
+import { getActiveBranchWarehouses, filterProductsByWarehouse } from '../utils/companyInfoHelper.ts';
 
 interface AddPurchaseInvoiceModalProps {
     onClose: () => void;
@@ -31,6 +32,13 @@ const AddPurchaseInvoiceModal: React.FC<AddPurchaseInvoiceModalProps> = ({ onClo
     // Search State
     const [supplierSearchTerm, setSupplierSearchTerm] = useState('');
     const [showSupplierDropdown, setShowSupplierDropdown] = useState(false);
+    const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
+
+    const branchWarehouses = useMemo(() => getActiveBranchWarehouses(products), [products]);
+    const warehouseFilteredProducts = useMemo(
+        () => filterProductsByWarehouse(products, selectedWarehouseId, branchWarehouses),
+        [products, selectedWarehouseId, branchWarehouses]
+    );
 
     const isEditing = !!invoiceToEdit && !!invoiceToEdit.id;
 
@@ -284,12 +292,12 @@ const AddPurchaseInvoiceModal: React.FC<AddPurchaseInvoiceModalProps> = ({ onClo
             aria-modal="true" role="dialog" onClick={onClose}
         >
             <datalist id="products-datalist">
-                {products.map(p => (
+                {warehouseFilteredProducts.map(p => (
                     <option key={p.id} value={p.name}>{`كود: ${p.sku || p.id} | تكلفة: ${p.costPrice} | رصيد: ${p.quantity}`}</option>
                 ))}
             </datalist>
             <datalist id="products-codes-datalist-purchases">
-                {products.map(p => (
+                {warehouseFilteredProducts.map(p => (
                     <option key={p.id} value={p.sku || p.id}>{`${p.name} (تكلفة: ${p.costPrice})`}</option>
                 ))}
             </datalist>
@@ -388,6 +396,24 @@ const AddPurchaseInvoiceModal: React.FC<AddPurchaseInvoiceModalProps> = ({ onClo
                                 </div>
                             )}
                         </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-emerald-50/70 border border-emerald-200 rounded-lg px-3 py-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                            <span>🏭</span>
+                            <label htmlFor="purchase-warehouse-filter">تصفية الأصناف حسب المخزن:</label>
+                        </div>
+                        <select
+                            id="purchase-warehouse-filter"
+                            value={selectedWarehouseId}
+                            onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                            className="p-1.5 px-3 border border-emerald-300 rounded-lg bg-white text-xs font-bold text-gray-800 min-w-[220px]"
+                        >
+                            <option value="">كل المخازن ({products.length} صنف)</option>
+                            {branchWarehouses.map(wh => (
+                                <option key={wh.id} value={wh.id}>{wh.name}</option>
+                            ))}
+                        </select>
                     </div>
 
                     <div className="overflow-x-auto border rounded-lg">
