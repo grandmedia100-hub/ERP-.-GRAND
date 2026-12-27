@@ -244,7 +244,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       const fallbackOrder = productionOrders.find(o => o.outputProductId === prodId && o.orderSpecs);
       const os = fallbackOrder?.orderSpecs;
 
-      const ups = Math.max(1, Number(ts?.upsPerSheet || os?.upsPerSheet) || 1);
+      const ups = Math.max(0.01, Number(ts?.upsPerSheet || os?.upsPerSheet) || 1);
       const waste = Math.max(0, Number(ts?.wastePercent ?? os?.wastePercent) || 0);
       const sheetsCount = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
       const baseItem: ProductionPlanItem = {
@@ -276,7 +276,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       const qty = Math.max(1, Number(val) || 1);
       const bom = billsOfMaterials.find(b => b.id === items[idx]?.bomId) || billsOfMaterials.find(b => b.outputProductId === items[idx]?.productId);
       const ts = bom?.technicalSpecs;
-      const ups = Math.max(1, Number(ts?.upsPerSheet) || 1);
+      const ups = Math.max(0.01, Number(ts?.upsPerSheet) || 1);
       const waste = Math.max(0, Number(ts?.wastePercent) || 0);
       const sheetsCount = Math.ceil((qty / ups) * (1 + waste / 100));
       items[idx] = { ...items[idx], quantity: qty, sheetsCount };
@@ -491,6 +491,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         corrugatorSheetLengthCm: ts.sheetLengthCm || 0,
         corrugatorSheetWidthCm: ts.sheetWidthCm || 0,
         upsPerSheet: ts.upsPerSheet || 1,
+        upsLabel: ts.upsLabel,
         wastePercent: ts.wastePercent ?? 3,
         outerTestGsm: ts.outerTestGsm || 0,
         showOuterTest: ts.showOuterTest !== false,

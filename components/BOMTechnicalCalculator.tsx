@@ -5,13 +5,24 @@ import { showNotification } from '../services/notificationService.ts';
 
 const DEFAULTS_STORAGE_KEY = 'mediahive_bom_calc_defaults_v1';
 
+export const UPS_PRESETS: Array<{ label: string; value: number }> = [
+  { label: 'نصف كرتونة', value: 0.5 },
+  { label: 'كرتونة كاملة', value: 1 },
+  { label: 'كرتونة ونصف', value: 1.5 },
+  { label: '2 علبة', value: 2 },
+  { label: '3 علبة', value: 3 },
+  { label: '4 علبة', value: 4 },
+  { label: '6 علبة', value: 6 },
+  { label: '8 علبة', value: 8 },
+];
+
 const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export function calculateBOMTechnicalSpecs(raw: BOMTechnicalSpecs): BOMTechnicalSpecs {
   const sheetL = Math.max(0, Number(raw.sheetLengthCm) || 0);
   const sheetW = Math.max(0, Number(raw.sheetWidthCm) || 0);
-  const ups = Math.max(1, Number(raw.upsPerSheet) || 1);
+  const ups = Math.max(0.01, Number(raw.upsPerSheet) || 1);
   const waste = Math.max(0, Number(raw.wastePercent) || 0);
 
   const unitAreaM2 = sheetL > 0 && sheetW > 0
@@ -341,14 +352,47 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10px] text-gray-500 mb-0.5">القطع/شيت (Ups)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    className="w-full p-1.5 border border-gray-300 rounded-lg text-center font-bold"
-                    value={current.upsPerSheet || 1}
-                    onChange={(e) => update({ upsPerSheet: Math.max(1, Number(e.target.value) || 1) })}
-                  />
+                  {(() => {
+                    const upsNum = Number(current.upsPerSheet) || 1;
+                    const matchedPreset = UPS_PRESETS.find((p) => Math.abs(p.value - upsNum) < 0.001);
+                    const selectVal = matchedPreset ? String(matchedPreset.value) : '__custom__';
+                    return (
+                      <div className="space-y-1">
+                        <select
+                          className="w-full p-1.5 border border-gray-300 rounded-lg text-center font-bold bg-white text-[11px]"
+                          value={selectVal}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === '__custom__') {
+                              update({ upsPerSheet: matchedPreset ? 5 : upsNum, upsLabel: undefined });
+                            } else {
+                              const num = Number(v);
+                              const preset = UPS_PRESETS.find((p) => p.value === num);
+                              update({ upsPerSheet: num, upsLabel: preset?.label });
+                            }
+                          }}
+                        >
+                          {UPS_PRESETS.map((p) => (
+                            <option key={p.value} value={String(p.value)}>
+                              {p.label}
+                            </option>
+                          ))}
+                          <option value="__custom__">✏️ رقم مخصص</option>
+                        </select>
+                        {selectVal === '__custom__' && (
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            className="w-full p-1 border border-indigo-300 rounded text-center font-bold text-[11px]"
+                            value={current.upsPerSheet || ''}
+                            onChange={(e) => update({ upsPerSheet: Math.max(0.01, Number(e.target.value) || 1), upsLabel: undefined })}
+                            placeholder="أدخل العدد"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div>
                   <label className="block text-[10px] text-gray-500 mb-0.5">نسبة الهالك (%)</label>

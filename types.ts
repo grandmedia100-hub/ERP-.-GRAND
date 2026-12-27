@@ -586,6 +586,7 @@ export interface BOMTechnicalSpecs {
   sheetLengthCm: number;
   sheetWidthCm: number;
   upsPerSheet: number;
+  upsLabel?: string;
   wastePercent: number;
   boxLengthCm?: number;
   boxWidthCm?: number;
@@ -725,6 +726,7 @@ export interface ProductionOrderSpecs {
   corrugatorSheetLengthCm?: number;
   corrugatorSheetWidthCm?: number;
   upsPerSheet?: number;
+  upsLabel?: string;
   wastePercent?: number;
   sheetsRequired?: number;
   outerTestMaterial?: string;

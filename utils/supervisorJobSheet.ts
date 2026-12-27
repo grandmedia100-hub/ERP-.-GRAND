@@ -63,7 +63,7 @@ export function recalculateOrderSpecs(
   plannedQuantity: number
 ): ProductionOrderSpecs {
   const qty = Math.max(0, Number(plannedQuantity) || 0);
-  const ups = Math.max(1, Number(specs.upsPerSheet) || 1);
+  const ups = Math.max(0.01, Number(specs.upsPerSheet) || 1);
   const waste = Math.max(0, Number(specs.wastePercent) || 0);
 
   const sheetsRequired = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
@@ -238,7 +238,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
               <tbody>
                 <tr>
                   <td><strong>الشيتات المطلوبة من الكوروجيتور</strong></td>
-                  <td>مقاس الشيت: <strong style="font-size:14px;font-weight:900;color:#0f172a;background:#fef9c3;padding:1px 6px;border-radius:4px;">${sheetText}</strong> • علب بالشيت: ${s.upsPerSheet || 1} • هالك: ${s.wastePercent ?? 3}%</td>
+                  <td>مقاس الشيت: <strong style="font-size:14px;font-weight:900;color:#0f172a;background:#fef9c3;padding:1px 6px;border-radius:4px;">${sheetText}</strong> • علب بالشيت: ${s.upsLabel || s.upsPerSheet || 1} • هالك: ${s.wastePercent ?? 3}%</td>
                   <td class="num">${(Number(s.sheetsRequired) || 0).toLocaleString('en-US')} شيت</td>
                   <td class="check-col">[ &nbsp; &nbsp; ]</td>
                 </tr>
