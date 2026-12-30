@@ -470,8 +470,15 @@ const App: React.FC = () => {
     }, [users.length]);
 
     // Auth State (Positioned before theme to ensure user & branch theme isolation)
+    const SESSION_AUTH_VERSION = 'v2_2026_12_30_1';
     const [currentUser, setCurrentUser] = useState<User | null>(() => {
         try {
+            const ver = window.localStorage.getItem('currentUserSessionVersion') || window.sessionStorage.getItem('currentUserSessionVersion');
+            if (ver !== SESSION_AUTH_VERSION) {
+                window.localStorage.removeItem('currentUser');
+                window.sessionStorage.removeItem('currentUser');
+                return null;
+            }
             const saved = window.localStorage.getItem('currentUser') || window.sessionStorage.getItem('currentUser');
             return saved ? JSON.parse(saved) : null;
         } catch { return null; }
@@ -806,14 +813,20 @@ const App: React.FC = () => {
             const serialized = JSON.stringify(currentUser);
             if (rememberSession) {
                 window.localStorage.setItem('currentUser', serialized);
+                window.localStorage.setItem('currentUserSessionVersion', SESSION_AUTH_VERSION);
                 window.sessionStorage.removeItem('currentUser');
+                window.sessionStorage.removeItem('currentUserSessionVersion');
             } else {
                 window.sessionStorage.setItem('currentUser', serialized);
+                window.sessionStorage.setItem('currentUserSessionVersion', SESSION_AUTH_VERSION);
                 window.localStorage.removeItem('currentUser');
+                window.localStorage.removeItem('currentUserSessionVersion');
             }
         } else {
             window.localStorage.removeItem('currentUser');
             window.sessionStorage.removeItem('currentUser');
+            window.localStorage.removeItem('currentUserSessionVersion');
+            window.sessionStorage.removeItem('currentUserSessionVersion');
         }
     }, [currentUser, rememberSession]);
 

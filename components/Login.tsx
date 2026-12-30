@@ -7,14 +7,18 @@ interface LoginProps {
 }
 
 const Login: React.FC<LoginProps> = ({ users, onLogin }) => {
-  const [username, setUsername] = useState('');
+  const [selectedUsername, setSelectedUsername] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUser = username.trim().toLowerCase();
+    const cleanUser = selectedUsername.trim().toLowerCase();
+    if (!cleanUser) {
+      setError('يرجى اختيار اسم المستخدم من القائمة');
+      return;
+    }
     const user = users.find(
       u => u.username.trim().toLowerCase() === cleanUser && u.password === password
     );
@@ -22,7 +26,7 @@ const Login: React.FC<LoginProps> = ({ users, onLogin }) => {
       setError('');
       onLogin(user, rememberMe);
     } else {
-      setError('خطأ في اسم المستخدم أو كلمة المرور');
+      setError('كلمة المرور غير صحيحة للمستخدم المختار');
     }
   };
 
@@ -39,20 +43,24 @@ const Login: React.FC<LoginProps> = ({ users, onLogin }) => {
           <p className="text-blue-200/70 text-sm">نظام إدارة الموارد المتكامل</p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-5" autoComplete="on">
+        <form onSubmit={handleLogin} className="space-y-5" autoComplete="on" dir="rtl">
           <div className="space-y-2">
-            <label htmlFor="login-username" className="text-sm font-semibold text-blue-100 block mr-1">اسم المستخدم</label>
-            <input
+            <label htmlFor="login-username" className="text-sm font-semibold text-blue-100 block mr-1">اختر المستخدم</label>
+            <select
               id="login-username"
               name="username"
-              type="text"
-              autoComplete="username"
               required
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-blue-200/40 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="أدخل اسم المستخدم"
-            />
+              className="w-full bg-slate-900/80 border border-white/20 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all cursor-pointer"
+              value={selectedUsername}
+              onChange={e => { setSelectedUsername(e.target.value); setError(''); }}
+            >
+              <option value="" className="bg-slate-900 text-blue-200">-- اختر اسمك من القائمة --</option>
+              {users.map(u => (
+                <option key={u.id || u.username} value={u.username} className="bg-slate-900 text-white">
+                  {u.fullName ? `${u.fullName} (${u.username})` : u.username}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="space-y-2">
