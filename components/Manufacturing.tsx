@@ -13,9 +13,11 @@ import { getActiveCompanyInfo } from '../utils/companyInfoHelper.ts';
 import { recordDocumentCreator, getDocumentCreator, useDocCreatorsVersion } from '../utils/userStamp.ts';
 import {
   REEL_WIDTH_PRESETS,
+  MACHINE_PRESETS,
   getPlanItemMaterialsSummary,
   groupPlanItemsByReelWidth,
   buildPlanReelScheduleHtml,
+  buildPlanMachineScheduleHtml,
   loadSavedMaterialAbbrs,
   saveCustomMaterialAbbr,
 } from '../utils/productionPlanSchedule.ts';
@@ -362,6 +364,16 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     });
   };
 
+  const handlePrintMachineSchedule = (plan: ProductionPlan, onlyMachine?: string) => {
+    const companyInfo = getActiveCompanyInfo();
+    const html = buildPlanMachineScheduleHtml(plan, billsOfMaterials, products, companyInfo, onlyMachine);
+    openReportExportWindow(html, {
+      title: `كشف تشغيل الماكينات - ${plan.code}`,
+      fileName: `كشف_ماكينات_${plan.code}`,
+      autoAction: 'none',
+    });
+  };
+
   const handleSavePlan = () => {
     if (!planForm.name || !(planForm.items || []).length) {
       return alert('الرجاء إدخال اسم الخطة وإضافة منتج واحد على الأقل للإنتاج');
@@ -534,8 +546,34 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     if (bom.technicalSpecs) {
       const ts = bom.technicalSpecs;
       const baseSpecs = createDefaultOrderSpecs(prod?.name || bom.outputProductName || '');
+      const mappedParts = ts.isMultiPart && ts.parts && ts.parts.length > 0
+        ? ts.parts.map((pt) => ({
+            id: pt.id,
+            partName: pt.partName,
+            layersCount: pt.layersCount,
+            fluteType: (pt.fluteType as any) || 'B',
+            fluteTakeUpFactor: pt.fluteTakeUpFactor,
+            blankLengthCm: pt.sheetLengthCm || 0,
+            blankWidthCm: pt.sheetWidthCm || 0,
+            corrugatorSheetLengthCm: pt.sheetLengthCm || 0,
+            corrugatorSheetWidthCm: pt.sheetWidthCm || 0,
+            upsPerSheet: pt.upsPerSheet || 1,
+            upsLabel: pt.upsLabel,
+            wastePercent: pt.wastePercent ?? 3,
+            outerTestGsm: pt.outerTestGsm || 0,
+            showOuterTest: pt.showOuterTest !== false,
+            outerTestFinish: pt.outerTestFinish || 'plain',
+            fluteGsm: pt.flute1Gsm || 0,
+            innerLinerGsm: pt.backLinerGsm || 0,
+            starchKgPerTon: pt.starchKgPerTon ?? 20,
+            glueKgPerTon: pt.glueKgPerTon ?? 200,
+            hasLaminator: pt.hasLaminator,
+          }))
+        : undefined;
       inheritedSpecs = recalculateOrderSpecs({
         ...baseSpecs,
+        isMultiPart: !!(ts.isMultiPart && mappedParts && mappedParts.length > 0),
+        parts: mappedParts,
         layersCount: ts.layersCount,
         fluteType: ts.fluteType,
         fluteTakeUpFactor: ts.fluteTakeUpFactor,
@@ -1584,6 +1622,15 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                           >
                             <span>📄</span>
                             <span>PDF</span>
+                          </button>
+                          {/* Per-Machine Technician Sheets */}
+                          <button
+                            onClick={() => handlePrintMachineSchedule(plan)}
+                            className="bg-teal-50 hover:bg-teal-100 text-teal-800 p-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                            title="طباعة كشف تشغيل يومي لكل ماكينة (لتسليمه للفنيين)"
+                          >
+                            <span>🏭</span>
+                            <span>كشف الماكينات</span>
                           </button>
                           {/* Edit Plan */}
                           <button
@@ -3269,7 +3316,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                         <th className="p-2.5">المنتج التام</th>
                         <th className="p-2.5">تفاصيل قائمة المواد (تُجلب تلقائياً)</th>
                         <th className="p-2.5 w-28 text-center">الكمية المطلوبة *</th>
-                        <th className="p-2.5 min-w-[230px]">اختصار الخامات المستخدمة</th>
+                        <th className="p-2.5 w-40">الماكينة المسؤولة</th>
+                        <th className="p-2.5 min-w-[210px]">اختصار الخامات المستخدمة</th>
                         <th className="p-2.5 w-10 text-center"></th>
                       </tr>
                     </thead>
@@ -3339,6 +3387,18 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                                 onChange={e => handlePlanItemChange(idx, 'quantity', Math.max(1, Number(e.target.value) || 1))}
                                 className="w-full p-2 border-2 border-purple-300 rounded-lg text-center font-black bg-white"
                               />
+                            </td>
+                            <td className="p-2">
+                              <select
+                                value={item.machineName || ''}
+                                onChange={e => handlePlanItemChange(idx, 'machineName', e.target.value)}
+                                className="w-full p-2 border border-teal-300 rounded-lg bg-teal-50/40 text-xs font-bold text-teal-950"
+                              >
+                                <option value="">-- كل / عام --</option>
+                                {MACHINE_PRESETS.map(m => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </select>
                             </td>
                             <td className="p-2 space-y-1.5">
                               <select
@@ -3445,6 +3505,14 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                 >
                   <span>🖨️</span>
                   <span>طباعة / PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintMachineSchedule(viewingPlan)}
+                  className="bg-teal-500 hover:bg-teal-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1"
+                >
+                  <span>🏭</span>
+                  <span>كشف الماكينات (للفنيين)</span>
                 </button>
                 <button
                   type="button"

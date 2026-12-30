@@ -624,6 +624,50 @@ export interface BOMTechnicalSpecs {
   totalPaperKg: number;
   starchKg: number;
   glueKg: number;
+  isMultiPart?: boolean;
+  parts?: BOMPartSpec[];
+}
+
+export interface BOMPartSpec {
+  id: string;
+  partName: string;
+  sheetLengthCm: number;
+  sheetWidthCm: number;
+  upsPerSheet: number;
+  upsLabel?: string;
+  wastePercent: number;
+  layersCount: 3 | 5;
+  fluteType: string;
+  fluteTakeUpFactor: number;
+  flute2Type?: string;
+  flute2TakeUpFactor?: number;
+  outerTestProductId?: string;
+  outerTestGsm: number;
+  showOuterTest?: boolean;
+  outerTestFinish?: 'plain' | 'printed';
+  flute1ProductId?: string;
+  flute1Gsm: number;
+  middleLinerProductId?: string;
+  middleLinerGsm: number;
+  flute2ProductId?: string;
+  flute2Gsm: number;
+  backLinerProductId?: string;
+  backLinerGsm: number;
+  starchProductId?: string;
+  starchKgPerTon: number;
+  hasLaminator: boolean;
+  glueProductId?: string;
+  glueKgPerTon: number;
+  unitAreaM2: number;
+  outerTestKg: number;
+  flute1Kg: number;
+  middleLinerKg: number;
+  flute2Kg: number;
+  backLinerKg: number;
+  singleFacerBaseKg: number;
+  totalPaperKg: number;
+  starchKg: number;
+  glueKg: number;
 }
 
 export interface BillOfMaterials {
@@ -655,6 +699,7 @@ export interface ProductionPlanItem {
   fluteType?: string;
   sheetsCount?: number;
   materialsSummary?: string;
+  machineName?: string;
 }
 
 export interface ProductionPlan {
@@ -760,6 +805,46 @@ export interface ProductionOrderSpecs {
   dieCutFormFileName?: string;
   dieCutFormPreviewDataUrl?: string;
   supervisorNotes?: string;
+  isMultiPart?: boolean;
+  parts?: CartonPartSpec[];
+}
+
+export interface CartonPartSpec {
+  id: string;
+  partName: string;
+  layersCount?: 3 | 5;
+  fluteType?: 'E' | 'B' | 'C' | 'BC' | 'F';
+  fluteTakeUpFactor?: number;
+  blankLengthCm?: number;
+  blankWidthCm?: number;
+  corrugatorSheetLengthCm?: number;
+  corrugatorSheetWidthCm?: number;
+  upsPerSheet?: number;
+  upsLabel?: string;
+  wastePercent?: number;
+  sheetsRequired?: number;
+  outerTestMaterial?: string;
+  outerTestGsm?: number;
+  outerTestKg?: number;
+  showOuterTest?: boolean;
+  outerTestFinish?: 'plain' | 'printed';
+  fluteMaterial?: string;
+  fluteGsm?: number;
+  fluteKg?: number;
+  innerLinerMaterial?: string;
+  innerLinerGsm?: number;
+  innerLinerKg?: number;
+  starchKgPerTon?: number;
+  starchKg?: number;
+  hasLaminator?: boolean;
+  glueKgPerTon?: number;
+  laminatorGlueKg?: number;
+  dieCutProductSize?: string;
+  dieCutFormArea?: string;
+  dieCutFormCode?: string;
+  dieCutPiecesPerForm?: number | string;
+  dieCutFormFileName?: string;
+  dieCutFormPreviewDataUrl?: string;
 }
 
 export interface ProductionOrder {

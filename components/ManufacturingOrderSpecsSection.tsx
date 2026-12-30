@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import type { ProductionOrderSpecs } from '../types.ts';
+import type { CartonPartSpec, ProductionOrderSpecs } from '../types.ts';
 import {
   DEFAULT_FLUTE_FACTORS,
   createDefaultOrderSpecs,
+  createDefaultCartonPart,
   recalculateOrderSpecs,
 } from '../utils/supervisorJobSheet.ts';
 import { renderFileToMiniaturePreview } from '../utils/pdfThumbnail.ts';
@@ -25,6 +26,49 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
     ...(specs || {}),
   };
   const [isProcessingForm, setIsProcessingForm] = useState(false);
+  const [activePartIdx, setActivePartIdx] = useState(0);
+
+  const isMultiPart = !!(s.isMultiPart && s.parts && s.parts.length > 0);
+  const safePartIdx = isMultiPart ? Math.min(activePartIdx, (s.parts?.length || 1) - 1) : 0;
+  const activePart = isMultiPart ? s.parts![safePartIdx] : null;
+
+  const toggleMultiPart = (enable: boolean) => {
+    if (enable) {
+      const existing = s.parts && s.parts.length >= 2
+        ? s.parts
+        : [
+            { ...createDefaultCartonPart('القاعدة (القاع)', 'PART-1'), blankLengthCm: s.blankLengthCm, blankWidthCm: s.blankWidthCm, corrugatorSheetLengthCm: s.corrugatorSheetLengthCm, corrugatorSheetWidthCm: s.corrugatorSheetWidthCm, outerTestGsm: s.outerTestGsm, fluteGsm: s.fluteGsm, innerLinerGsm: s.innerLinerGsm },
+            { ...createDefaultCartonPart('الغطاء', 'PART-2'), blankLengthCm: s.blankLengthCm, blankWidthCm: s.blankWidthCm, corrugatorSheetLengthCm: s.corrugatorSheetLengthCm, corrugatorSheetWidthCm: s.corrugatorSheetWidthCm, outerTestGsm: s.outerTestGsm, fluteGsm: s.fluteGsm, innerLinerGsm: s.innerLinerGsm },
+          ];
+      setActivePartIdx(0);
+      onChange(recalculateOrderSpecs({ ...s, isMultiPart: true, parts: existing }, plannedQuantity));
+    } else {
+      onChange(recalculateOrderSpecs({ ...s, isMultiPart: false }, plannedQuantity));
+    }
+  };
+
+  const addOrderPart = () => {
+    const parts = s.parts || [];
+    if (parts.length >= 4) return;
+    const next = [...parts, createDefaultCartonPart(`جزء ${parts.length + 1}`)];
+    setActivePartIdx(next.length - 1);
+    onChange(recalculateOrderSpecs({ ...s, isMultiPart: true, parts: next }, plannedQuantity));
+  };
+
+  const removeOrderPart = (idx: number) => {
+    const parts = s.parts || [];
+    if (parts.length <= 2) return;
+    const next = parts.filter((_, i) => i !== idx);
+    setActivePartIdx(Math.max(0, Math.min(safePartIdx, next.length - 1)));
+    onChange(recalculateOrderSpecs({ ...s, parts: next }, plannedQuantity));
+  };
+
+  const updateActivePart = (patch: Partial<CartonPartSpec>, autoCalc = true) => {
+    if (!isMultiPart || !s.parts) return;
+    const nextParts = s.parts.map((pt, i) => (i === safePartIdx ? { ...pt, ...patch } : pt));
+    const merged = { ...s, parts: nextParts };
+    onChange(autoCalc ? recalculateOrderSpecs(merged, plannedQuantity) : merged);
+  };
 
   const handleDieCutFormUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -85,6 +129,108 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
           <span>إعادة حساب تلقائي</span>
         </button>
       </div>
+
+      {/* Multi-Part Selector (قاع وغطاء / جزئين / 4 أجزاء) */}
+      <div className="bg-purple-50/70 border border-purple-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-black text-purple-950">تكوين الكرتونة في أمر الشغل:</span>
+          <div className="inline-flex rounded-lg border border-purple-300 bg-white p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => toggleMultiPart(false)}
+              className={`px-3 py-1 rounded-md font-bold transition-colors ${!isMultiPart ? 'bg-purple-700 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+            >
+              📦 قطعة واحدة
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleMultiPart(true)}
+              className={`px-3 py-1 rounded-md font-bold transition-colors ${isMultiPart ? 'bg-purple-700 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+            >
+              🧩 متعدد الأجزاء (قاع وغطاء / جزئين / 4 أجزاء)
+            </button>
+          </div>
+        </div>
+        {isMultiPart && s.parts && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {s.parts.map((pt, idx) => (
+              <div key={pt.id} className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setActivePartIdx(idx)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${safePartIdx === idx ? 'bg-purple-700 text-white border-purple-800' : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-100'}`}
+                >
+                  {idx + 1}. {pt.partName}
+                </button>
+                {s.parts!.length > 2 && (
+                  <button type="button" onClick={() => removeOrderPart(idx)} className="text-red-500 font-bold px-1 text-[11px]">✕</button>
+                )}
+              </div>
+            ))}
+            {s.parts.length < 4 && (
+              <button type="button" onClick={addOrderPart} className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold">
+                + إضافة جزء
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {isMultiPart && activePart && (
+        <div className="bg-amber-50/70 border border-amber-300 rounded-xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-2">
+            <div className="flex items-center gap-2">
+              <span className="font-black text-amber-950">تعديل مقاسات الجزء:</span>
+              <input
+                type="text"
+                value={activePart.partName}
+                onChange={(e) => updateActivePart({ partName: e.target.value }, false)}
+                className="p-1.5 px-2.5 border border-amber-300 rounded-lg bg-white font-bold text-xs w-48"
+              />
+            </div>
+            <span className="text-[11px] font-bold text-amber-900">
+              الشيتات المطلوبة للجزء: {(activePart.sheetsRequired || 0).toLocaleString('en-US')} شيت
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-blue-800 mb-0.5">طول مساحة العمل</label>
+              <input type="number" step="any" value={activePart.blankLengthCm || ''} onChange={(e) => updateActivePart({ blankLengthCm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded bg-white text-center font-bold" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-blue-800 mb-0.5">عرض مساحة العمل</label>
+              <input type="number" step="any" value={activePart.blankWidthCm || ''} onChange={(e) => updateActivePart({ blankWidthCm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded bg-white text-center font-bold" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-emerald-800 mb-0.5">طول شيت الكوروجيتور</label>
+              <input type="number" step="any" value={activePart.corrugatorSheetLengthCm || ''} onChange={(e) => updateActivePart({ corrugatorSheetLengthCm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded bg-white text-center font-bold" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-emerald-800 mb-0.5">عرض شيت الكوروجيتور</label>
+              <input type="number" step="any" value={activePart.corrugatorSheetWidthCm || ''} onChange={(e) => updateActivePart({ corrugatorSheetWidthCm: parseFloat(e.target.value) || 0 })} className="w-full p-1.5 border rounded bg-white text-center font-bold" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-gray-700 mb-0.5">جرام الوجه / الفلوت / الظهر</label>
+              <div className="grid grid-cols-3 gap-1">
+                <input type="number" value={activePart.outerTestGsm || 0} onChange={(e) => updateActivePart({ outerTestGsm: parseFloat(e.target.value) || 0 })} className="p-1 border rounded text-center font-bold bg-white" title="تيست" />
+                <input type="number" value={activePart.fluteGsm || 0} onChange={(e) => updateActivePart({ fluteGsm: parseFloat(e.target.value) || 0 })} className="p-1 border rounded text-center font-bold bg-white" title="فلوت" />
+                <input type="number" value={activePart.innerLinerGsm || 0} onChange={(e) => updateActivePart({ innerLinerGsm: parseFloat(e.target.value) || 0 })} className="p-1 border rounded text-center font-bold bg-white" title="ظهر" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-rose-800 mb-0.5">رقم الفورمة (التكسير)</label>
+              <input type="text" value={activePart.dieCutFormCode || ''} onChange={(e) => updateActivePart({ dieCutFormCode: e.target.value }, false)} placeholder="F-101" className="w-full p-1.5 border rounded bg-white text-center font-bold" />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 text-[11px] font-bold text-gray-700 pt-1">
+            <span>تيست: <strong className="text-emerald-800">{activePart.outerTestKg || 0} كجم</strong></span>
+            <span>فلوت: <strong className="text-amber-800">{activePart.fluteKg || 0} كجم</strong></span>
+            <span>ظهر: <strong className="text-emerald-800">{activePart.innerLinerKg || 0} كجم</strong></span>
+            <span>نشا: <strong className="text-blue-800">{activePart.starchKg || 0} كجم</strong></span>
+            {activePart.hasLaminator && <span>غراء: <strong className="text-indigo-800">{activePart.laminatorGlueKg || 0} كجم</strong></span>}
+          </div>
+        </div>
+      )}
 
       {/* 1. Carton Identity & Dimensions */}
       <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-3">

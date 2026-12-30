@@ -8,6 +8,14 @@ import type {
 
 export const REEL_WIDTH_PRESETS = [45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105];
 
+export const MACHINE_PRESETS = [
+  'خط الكوروجيتور',
+  'ماكينة التكسير (الفورمة)',
+  'ماكينة الطباعة',
+  'ماكينة اللامينيتور / الدمج',
+  'ماكينة التقفيل / التدبيس',
+];
+
 const PLAN_MAT_ABBR_STORAGE_KEY = 'mediahive_plan_material_abbrs_v1';
 
 export const DEFAULT_MATERIAL_ABBR_PRESETS = [
@@ -290,6 +298,121 @@ export function buildPlanReelScheduleHtml(
                 `).join('')}
               </tbody>
             </table>
+          </div>
+        `).join('')}
+      </body>
+    </html>
+  `;
+}
+
+export function groupPlanItemsByMachine(
+  items: ProductionPlanItem[],
+  billsOfMaterials: BillOfMaterials[],
+  products: Product[]
+): Array<{ machineName: string; totalQty: number; totalSheets: number; rows: EnrichedPlanScheduleRow[] }> {
+  const allGroups = groupPlanItemsByReelWidth(items, billsOfMaterials, products);
+  const allRows = allGroups.flatMap((g) => g.rows).sort((a, b) => a.index - b.index);
+  const map = new Map<string, EnrichedPlanScheduleRow[]>();
+
+  allRows.forEach((r) => {
+    const mName = (r.item.machineName || '').trim() || 'عام (بدون تحديد ماكينة)';
+    const arr = map.get(mName) || [];
+    arr.push(r);
+    map.set(mName, arr);
+  });
+
+  return Array.from(map.entries()).map(([machineName, rows]) => ({
+    machineName,
+    totalQty: rows.reduce((s, r) => s + (Number(r.item.quantity) || 0), 0),
+    totalSheets: rows.reduce((s, r) => s + (Number(r.sheetsCount) || 0), 0),
+    rows,
+  }));
+}
+
+export function buildPlanMachineScheduleHtml(
+  plan: ProductionPlan,
+  billsOfMaterials: BillOfMaterials[],
+  products: Product[],
+  companyInfo?: Partial<CompanyInfo>,
+  onlyMachine?: string
+): string {
+  let groups = groupPlanItemsByMachine(plan.items || [], billsOfMaterials, products);
+  if (onlyMachine) {
+    groups = groups.filter((g) => g.machineName === onlyMachine);
+  }
+  const compName = companyInfo?.name || 'MediaHive ERP';
+
+  return `
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="UTF-8">
+        <title>كشف تشغيل الماكينات - ${plan.code}</title>
+        <style>
+          body { font-family: 'Cairo', 'Tajawal', Tahoma, Arial, sans-serif; direction: rtl; color: #0f172a; }
+          .machine-page { page-break-after: always; margin-bottom: 24px; }
+          .machine-page:last-child { page-break-after: auto; }
+          .head { display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:12px; }
+          .head h1 { margin:0; font-size:19px; color:#115e59; font-weight:900; }
+          .head p { margin:3px 0 0; font-size:12px; color:#475569; font-weight:700; }
+          .badge { background:#ccfbf1; border:1.5px solid #0d9488; color:#115e59; padding:4px 10px; border-radius:8px; font-weight:900; font-size:13px; }
+          table { width:100%; border-collapse:collapse; font-size:12.5px; }
+          th, td { border:1px solid #cbd5e1; padding:7px 8px; text-align:right; }
+          th { background:#f1f5f9; color:#1e293b; font-weight:800; text-align:center; }
+          td.c { text-align:center; font-weight:800; }
+          .reel-pill { background:#fef3c7; color:#92400e; padding:2px 7px; border-radius:5px; font-weight:900; }
+          .sigs { display:flex; justify-content:space-between; margin-top:24px; padding-top:10px; border-top:1px dashed #cbd5e1; font-size:12px; font-weight:700; color:#475569; }
+        </style>
+      </head>
+      <body>
+        ${groups.map((g) => `
+          <div class="machine-page">
+            <div class="head">
+              <div><strong>${compName}</strong></div>
+              <div style="text-align:center;">
+                <h1>كشف تشغيل يومي — ${g.machineName}</h1>
+                <p>${plan.name} | التاريخ: ${plan.fromDate || plan.date}${plan.toDate ? ` إلى ${plan.toDate}` : ''}</p>
+              </div>
+              <div style="text-align:left;">
+                <div class="badge">${plan.code}</div>
+                <div style="font-size:11px;color:#475569;margin-top:3px;">عدد الأوردرات: ${g.rows.length}</div>
+              </div>
+            </div>
+
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px;">#</th>
+                  <th style="text-align:right;">المنتج / الأوردر</th>
+                  <th>الكمية المطلوبة</th>
+                  <th>عرض البكرة</th>
+                  <th>طول الشيت</th>
+                  <th>التضليع</th>
+                  <th style="text-align:right;">اختصار الخامات</th>
+                  <th>إجمالي الشيت</th>
+                  <th style="width:75px;">تم [✓]</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${g.rows.map((r, i) => `
+                  <tr>
+                    <td class="c">${i + 1}</td>
+                    <td><strong>${r.item.productName}</strong></td>
+                    <td class="c" style="color:#1d4ed8;">${(Number(r.item.quantity) || 0).toLocaleString('en-US')}</td>
+                    <td class="c"><span class="reel-pill">${r.reelWidthCm > 0 ? `${r.reelWidthCm} سم` : '—'}</span></td>
+                    <td class="c">${r.sheetLengthCm > 0 ? `${r.sheetLengthCm} سم` : '—'}</td>
+                    <td class="c">${r.fluteType}</td>
+                    <td style="font-weight:800;">${r.materialsSummary}</td>
+                    <td class="c" style="color:#065f46;">${(Number(r.sheetsCount) || 0).toLocaleString('en-US')}</td>
+                    <td class="c" style="color:#94a3b8;">[ &nbsp; ]</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+
+            <div class="sigs">
+              <span>فني الماكينة المسؤول: ..............................</span>
+              <span>مشرف الإنتاج: ..............................</span>
+            </div>
           </div>
         `).join('')}
       </body>

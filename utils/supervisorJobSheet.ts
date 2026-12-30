@@ -1,4 +1,4 @@
-import type { CompanyInfo, ProductionOrder, ProductionOrderSpecs } from '../types.ts';
+import type { CartonPartSpec, CompanyInfo, ProductionOrder, ProductionOrderSpecs } from '../types.ts';
 
 export const DEFAULT_FLUTE_FACTORS: Record<string, number> = {
   E: 1.27,
@@ -54,6 +54,72 @@ export function createDefaultOrderSpecs(cartonName = ''): ProductionOrderSpecs {
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+export function createDefaultCartonPart(partName = 'القاعدة', id?: string): CartonPartSpec {
+  return {
+    id: id || `PART-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    partName,
+    layersCount: 3,
+    fluteType: 'B',
+    fluteTakeUpFactor: 1.35,
+    blankLengthCm: 0,
+    blankWidthCm: 0,
+    corrugatorSheetLengthCm: 0,
+    corrugatorSheetWidthCm: 0,
+    upsPerSheet: 1,
+    wastePercent: 3,
+    sheetsRequired: 0,
+    outerTestMaterial: 'تيست لاينر (Test Liner)',
+    outerTestGsm: 150,
+    outerTestKg: 0,
+    showOuterTest: true,
+    outerTestFinish: 'plain',
+    fluteMaterial: 'ورق فلوت (Fluting)',
+    fluteGsm: 115,
+    fluteKg: 0,
+    innerLinerMaterial: 'كرافت / رمادي داخلي',
+    innerLinerGsm: 125,
+    innerLinerKg: 0,
+    starchKgPerTon: 20,
+    starchKg: 0,
+    hasLaminator: false,
+    glueKgPerTon: 200,
+    laminatorGlueKg: 0,
+  };
+}
+
+export function recalculateCartonPart(part: CartonPartSpec, plannedQuantity: number): CartonPartSpec {
+  const qty = Math.max(0, Number(plannedQuantity) || 0);
+  const ups = Math.max(0.01, Number(part.upsPerSheet) || 1);
+  const waste = Math.max(0, Number(part.wastePercent) || 0);
+  const sheetsRequired = qty > 0 ? Math.ceil((qty / ups) * (1 + waste / 100)) : 0;
+
+  const sheetL = Number(part.corrugatorSheetLengthCm) || Number(part.blankLengthCm) || 0;
+  const sheetW = Number(part.corrugatorSheetWidthCm) || Number(part.blankWidthCm) || 0;
+  const totalAreaM2 = sheetsRequired * ((sheetL * sheetW) / 10000);
+
+  const takeUp = Number(part.fluteTakeUpFactor) || DEFAULT_FLUTE_FACTORS[part.fluteType || 'B'] || 1.35;
+  const outerTestKg = totalAreaM2 > 0 && part.showOuterTest !== false ? r2((totalAreaM2 * (Number(part.outerTestGsm) || 0)) / 1000) : 0;
+  const fluteKg = totalAreaM2 > 0 ? r2((totalAreaM2 * (Number(part.fluteGsm) || 0) * takeUp) / 1000) : 0;
+  const innerLinerKg = totalAreaM2 > 0 ? r2((totalAreaM2 * (Number(part.innerLinerGsm) || 0)) / 1000) : 0;
+
+  const singleFacerBaseKg = fluteKg + innerLinerKg;
+  const starchKgPerTon = part.starchKgPerTon !== undefined ? (Number(part.starchKgPerTon) || 0) : 20;
+  const glueKgPerTon = part.hasLaminator ? (part.glueKgPerTon !== undefined ? (Number(part.glueKgPerTon) || 0) : 200) : 0;
+
+  const starchKg = singleFacerBaseKg > 0 ? r2(singleFacerBaseKg * (starchKgPerTon / 1000)) : 0;
+  const laminatorGlueKg = singleFacerBaseKg > 0 && part.hasLaminator ? r2(singleFacerBaseKg * (glueKgPerTon / 1000)) : 0;
+
+  return {
+    ...part,
+    sheetsRequired,
+    outerTestKg,
+    fluteKg,
+    innerLinerKg,
+    starchKg,
+    laminatorGlueKg,
+  };
+}
+
 /**
  * Computes all corrugator sheet counts, paper/starch/glue weights (kg),
  * staples, and bundles from the carton dimensions and planned quantity.
@@ -63,6 +129,27 @@ export function recalculateOrderSpecs(
   plannedQuantity: number
 ): ProductionOrderSpecs {
   const qty = Math.max(0, Number(plannedQuantity) || 0);
+  const staplesPerCarton = specs.finishingMethod === 'glue' ? 0 : Math.max(0, Number(specs.staplesPerCarton) || 0);
+  const totalStaples = Math.ceil(qty * staplesPerCarton);
+  const cartonsPerBundle = Math.max(0, Number(specs.cartonsPerBundle) || 0);
+  const totalBundles = cartonsPerBundle > 0 && qty > 0 ? Math.ceil(qty / cartonsPerBundle) : 0;
+
+  if (specs.isMultiPart && specs.parts && specs.parts.length > 0) {
+    const updatedParts = specs.parts.map((pt) => recalculateCartonPart(pt, qty));
+    return {
+      ...specs,
+      parts: updatedParts,
+      sheetsRequired: updatedParts.reduce((s, p) => s + (p.sheetsRequired || 0), 0),
+      outerTestKg: r2(updatedParts.reduce((s, p) => s + (p.outerTestKg || 0), 0)),
+      fluteKg: r2(updatedParts.reduce((s, p) => s + (p.fluteKg || 0), 0)),
+      innerLinerKg: r2(updatedParts.reduce((s, p) => s + (p.innerLinerKg || 0), 0)),
+      starchKg: r2(updatedParts.reduce((s, p) => s + (p.starchKg || 0), 0)),
+      laminatorGlueKg: r2(updatedParts.reduce((s, p) => s + (p.laminatorGlueKg || 0), 0)),
+      totalStaples,
+      totalBundles,
+    };
+  }
+
   const ups = Math.max(0.01, Number(specs.upsPerSheet) || 1);
   const waste = Math.max(0, Number(specs.wastePercent) || 0);
 
@@ -91,12 +178,6 @@ export function recalculateOrderSpecs(
   const laminatorGlueKg = singleFacerBaseKg > 0 && specs.hasLaminator
     ? r2(singleFacerBaseKg * (glueKgPerTon / 1000))
     : 0;
-
-  const staplesPerCarton = specs.finishingMethod === 'glue' ? 0 : Math.max(0, Number(specs.staplesPerCarton) || 0);
-  const totalStaples = Math.ceil(qty * staplesPerCarton);
-
-  const cartonsPerBundle = Math.max(0, Number(specs.cartonsPerBundle) || 0);
-  const totalBundles = cartonsPerBundle > 0 && qty > 0 ? Math.ceil(qty / cartonsPerBundle) : 0;
 
   return {
     ...specs,
@@ -216,6 +297,80 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
           <div class="info-item"><span class="lbl">تاريخ التسليم المستهدف</span><span class="val">${order.toDate || order.fromDate || '—'}</span></div>
         </div>
 
+        ${(s.isMultiPart && s.parts && s.parts.length > 0) ? s.parts.map((pt, pIdx) => {
+          const ptBlank = (pt.blankLengthCm || pt.blankWidthCm) ? `${pt.blankLengthCm || 0} × ${pt.blankWidthCm || 0} سم` : 'غير محدد';
+          const ptSheet = (pt.corrugatorSheetLengthCm || pt.corrugatorSheetWidthCm) ? `${pt.corrugatorSheetLengthCm || 0} × ${pt.corrugatorSheetWidthCm || 0} سم` : 'غير محدد';
+          return `
+        <div class="stage-card">
+          <div class="stage-head corrugator">
+            <span>🧩 جزء (${pIdx + 1}): ${pt.partName} (${pt.layersCount || 3} طبقات - فلوت ${pt.fluteType || 'B'})</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span>مساحة العمل: <strong>${ptBlank}</strong></span>
+              <span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:5px;font-weight:900;font-size:14px;">شيت الكوروجيتور: ${ptSheet}</span>
+            </span>
+          </div>
+          <div class="stage-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>البند / الخامة</th>
+                  <th>المواصفة / الجراماج</th>
+                  <th style="text-align:center;">الكمية المطلوبة للجزء</th>
+                  <th class="check-col">تم التنفيذ [✓]</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>الشيتات المطلوبة</strong></td>
+                  <td>مقاس الشيت: <strong style="font-size:14px;font-weight:900;color:#0f172a;background:#fef9c3;padding:1px 6px;border-radius:4px;">${ptSheet}</strong> • علب بالشيت: ${pt.upsLabel || pt.upsPerSheet || 1} • هالك: ${pt.wastePercent ?? 3}%</td>
+                  <td class="num">${(Number(pt.sheetsRequired) || 0).toLocaleString('en-US')} شيت</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                ${pt.showOuterTest !== false ? `
+                <tr>
+                  <td><strong>الطبقة الخارجية (تيست)</strong></td>
+                  <td>${pt.outerTestMaterial || 'تيست لاينر'} (${pt.outerTestFinish === 'printed' ? 'مطبوعة' : 'سادة'}) — ${pt.outerTestGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(pt.outerTestKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>` : ''}
+                <tr>
+                  <td><strong>الطبقة المضلعة (فلوت ${pt.fluteType || 'B'})</strong></td>
+                  <td>${pt.fluteMaterial || 'ورق فلوت'} — ${pt.fluteGsm || 0} جم/م² (معامل ${pt.fluteTakeUpFactor || 1.35})</td>
+                  <td class="num">${(Number(pt.fluteKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                ${(pt.innerLinerGsm || 0) > 0 ? `
+                <tr>
+                  <td><strong>البطانة الداخلية (الظهر)</strong></td>
+                  <td>${pt.innerLinerMaterial || 'كرافت / رمادي'} — ${pt.innerLinerGsm || 0} جم/م²</td>
+                  <td class="num">${(Number(pt.innerLinerKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>` : ''}
+                <tr>
+                  <td><strong>خلطة النشا</strong></td>
+                  <td>ثابت: ${pt.starchKgPerTon ?? 20} كجم/طن (فلوت + ظهر)</td>
+                  <td class="num">${(Number(pt.starchKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>
+                ${pt.hasLaminator ? `
+                <tr>
+                  <td><strong>غراء الدمج / اللامينيتور</strong></td>
+                  <td>ثابت: ${pt.glueKgPerTon ?? 200} كجم/طن (فلوت + ظهر)</td>
+                  <td class="num">${(Number(pt.laminatorGlueKg) || 0).toLocaleString('en-US')} كجم</td>
+                  <td class="check-col">[ &nbsp; &nbsp; ]</td>
+                </tr>` : ''}
+              </tbody>
+            </table>
+            ${(pt.dieCutProductSize || pt.dieCutFormArea || pt.dieCutFormCode || pt.dieCutPiecesPerForm) ? `
+            <div style="margin-top:6px;padding:6px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;">
+              <div><span style="color:#475569;font-weight:700;">مقاس التكسير:</span> <strong>${pt.dieCutProductSize || '—'}</strong></div>
+              <div><span style="color:#475569;font-weight:700;">مساحة الفورمة:</span> <strong>${pt.dieCutFormArea || '—'}</strong></div>
+              <div><span style="color:#475569;font-weight:700;">رقم الفورمة:</span> <strong>${pt.dieCutFormCode || '—'}</strong></div>
+              <div><span style="color:#475569;font-weight:700;">القطع بالفورمة:</span> <strong>${pt.dieCutPiecesPerForm || '—'}</strong></div>
+            </div>` : ''}
+          </div>
+        </div>`;
+        }).join('') : `
         <!-- Stage 1: Corrugator -->
         <div class="stage-card">
           <div class="stage-head corrugator">
@@ -293,6 +448,7 @@ export function buildSupervisorJobSheetHtml(order: ProductionOrder, companyInfo?
             </table>
           </div>
         </div>` : ''}
+        `}
 
         <!-- Stage 3: Die-Cutting & Finishing & Bundling -->
         <div class="stage-card">
