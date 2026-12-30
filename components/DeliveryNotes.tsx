@@ -354,11 +354,10 @@ const DeliveryNotes: React.FC<DeliveryNotesProps> = ({
   const handlePrint = (note: DeliveryNote, autoFormat?: 'pdf' | 'image') => {
     const html = buildDeliveryNoteHtml(note);
     const safeName = `إذن_تسليم_${note.code}_${(note.customerName || 'عميل').replace(/[\\/:*?"<>|\r\n]+/g, '_')}`;
-    openReportExportWindow({
+    openReportExportWindow(html, {
       title: `إذن تسليم ${note.code}`,
-      html,
-      fileNameBase: safeName,
-      autoFormat,
+      fileName: safeName,
+      autoAction: autoFormat === 'image' ? 'png' : autoFormat === 'pdf' ? 'print' : 'none',
     });
   };
 

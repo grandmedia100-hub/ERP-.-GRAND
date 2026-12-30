@@ -202,6 +202,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
     };
 
     const handlePrint = (quote: Quotation, autoFormat?: 'pdf' | 'image') => {
+        try {
         const companyInfo: CompanyInfo = getActiveCompanyInfo();
         const printSettings = getPrintSettings();
 
@@ -215,7 +216,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
             <meta charset="UTF-8">
             <link rel="preconnect" href="https://fonts.googleapis.com">
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-            <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
+            <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" crossorigin="anonymous">
             <style>
                
                :root {
@@ -782,13 +783,13 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                       <!-- Table -->
                       ${(() => {
                 // Check if ALL items have only ONE tier (or no tiers)
-                const allSingleTier = quote.items.every(item => {
+                const allSingleTier = (quote.items || []).every(item => {
                     if (!item.pricingTiers || item.pricingTiers.length === 0) return true;
                     return item.pricingTiers.length === 1;
                 });
 
                 // Check if all quantities are 1 (hide qty column and totals)
-                const allQtyOne = quote.items.every(item => {
+                const allQtyOne = (quote.items || []).every(item => {
                     if (!item.pricingTiers || item.pricingTiers.length === 0)
                         return item.quantity === 1;
                     return item.pricingTiers[0].quantity === 1;
@@ -968,7 +969,7 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
                              </div>
                          </div>
                           ${(() => {
-                              const allQtyOneForFooter = quote.items.every(item => {
+                              const allQtyOneForFooter = (quote.items || []).every(item => {
                                   if (!item.pricingTiers || item.pricingTiers.length === 0)
                                       return item.quantity === 1;
                                   return item.pricingTiers[0].quantity === 1;
@@ -1181,6 +1182,10 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
         </html>
       `;
         openHtmlWithPopupFallback(quotationHtml);
+        } catch (err) {
+            console.error('Quotation print error:', err);
+            alert('تعذر فتح معاينة عرض السعر: ' + (err instanceof Error ? err.message : String(err)));
+        }
     };
 
     return (
