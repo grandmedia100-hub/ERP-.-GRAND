@@ -372,15 +372,27 @@ function openInPageReportOverlay(enhancedHtml: string) {
  * full-screen in-page iframe overlay if the browser blocks pop-ups.
  */
 export function openHtmlWithPopupFallback(fullHtml: string): Window | null {
-  const win = window.open('', '_blank');
+  let win: Window | null = null;
+  try {
+    if (typeof window.open === 'function') {
+      win = window.open('', '_blank');
+    }
+  } catch {
+    win = null;
+  }
   if (!win) {
     openInPageReportOverlay(fullHtml);
     return null;
   }
-  win.document.open();
-  win.document.write(fullHtml);
-  win.document.close();
-  return win;
+  try {
+    win.document.open();
+    win.document.write(fullHtml);
+    win.document.close();
+    return win;
+  } catch {
+    openInPageReportOverlay(fullHtml);
+    return null;
+  }
 }
 
 /**
