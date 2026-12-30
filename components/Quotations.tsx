@@ -54,9 +54,37 @@ const Quotations: React.FC<ExtendedQuotationsProps> = ({
     const [calculatorQuote, setCalculatorQuote] = useState<Quotation | null>(null);
 
     const filteredQuotations = useMemo(() => {
-        return quotations.filter(q =>
-            q.customerName.includes(searchQuery) || q.id.includes(searchQuery)
-        ).reverse();
+        const qLower = searchQuery.trim().toLowerCase();
+        const getDateMs = (d?: string) => {
+            if (!d) return 0;
+            const ms = Date.parse(d);
+            return Number.isFinite(ms) ? ms : 0;
+        };
+        const getTimeMs = (q: Quotation) => {
+            const iso = q.updatedAt || q.createdAt;
+            if (!iso) return 0;
+            const ms = Date.parse(iso);
+            return Number.isFinite(ms) ? ms : 0;
+        };
+
+        return quotations
+            .filter(q =>
+                !qLower ||
+                (q.customerName || '').toLowerCase().includes(qLower) ||
+                (q.id || '').toLowerCase().includes(qLower)
+            )
+            .sort((a, b) => {
+                // 1. Sort by quotation date (newest first)
+                const dateDiff = getDateMs(b.date) - getDateMs(a.date);
+                if (dateDiff !== 0) return dateDiff;
+
+                // 2. Same date -> sort by creation/update timestamp (newest first)
+                const timeDiff = getTimeMs(b) - getTimeMs(a);
+                if (timeDiff !== 0) return timeDiff;
+
+                // 3. Fallback tie-breaker by ID descending
+                return (b.id || '').localeCompare(a.id || '', undefined, { numeric: true });
+            });
     }, [quotations, searchQuery]);
 
     const formatDateTime = (isoStr?: string) => {
