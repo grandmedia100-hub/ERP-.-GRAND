@@ -271,9 +271,9 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
   };
 
   const handleAutoRSCBlank = () => {
-    const l = Number(current.boxLengthCm) || 0;
-    const w = Number(current.boxWidthCm) || 0;
-    const h = Number(current.boxHeightCm) || 0;
+    const l = Number(view.boxLengthCm) || 0;
+    const w = Number(view.boxWidthCm) || 0;
+    const h = Number(view.boxHeightCm) || 0;
     if (l <= 0 || w <= 0 || h <= 0) {
       showNotification('أدخل الطول والعرض والارتفاع أولاً لحساب مساحة العمل', 'warning');
       return;
@@ -563,7 +563,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     min="0"
                     step="0.1"
                     className="w-16 p-1 border border-gray-200 rounded text-center text-[11px]"
-                    value={current.boxLengthCm || ''}
+                    value={view.boxLengthCm || ''}
                     onChange={(e) => update({ boxLengthCm: Number(e.target.value) })}
                   />
                 </div>
@@ -574,7 +574,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     min="0"
                     step="0.1"
                     className="w-16 p-1 border border-gray-200 rounded text-center text-[11px]"
-                    value={current.boxWidthCm || ''}
+                    value={view.boxWidthCm || ''}
                     onChange={(e) => update({ boxWidthCm: Number(e.target.value) })}
                   />
                 </div>
@@ -585,7 +585,7 @@ const BOMTechnicalCalculator: React.FC<BOMTechnicalCalculatorProps> = ({
                     min="0"
                     step="0.1"
                     className="w-16 p-1 border border-gray-200 rounded text-center text-[11px]"
-                    value={current.boxHeightCm || ''}
+                    value={view.boxHeightCm || ''}
                     onChange={(e) => update({ boxHeightCm: Number(e.target.value) })}
                   />
                 </div>
