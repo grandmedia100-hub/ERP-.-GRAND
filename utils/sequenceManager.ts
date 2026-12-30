@@ -78,6 +78,13 @@ export const DEFAULT_SEQUENCE_SETTINGS: NumberingSequenceSettings = {
         startNumber: 1,
         delimiter: '-',
     },
+    deliveryNotes: {
+        prefix: 'DN',
+        includeYear: false,
+        padding: 4,
+        startNumber: 1,
+        delimiter: '-',
+    },
     customers: {
         prefix: 'C',
         includeYear: false,

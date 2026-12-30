@@ -3,6 +3,7 @@ import type { Page } from '../types.ts';
 export const PAGE_TITLES: Record<Page, string> = {
     dashboard: 'لوحة التحكم الرئيسية',
     sales: 'فواتير ومرتجعات المبيعات',
+    deliveryNotes: 'أذون تسليم البضاعة (منتج جاهز)',
     quotations: 'عروض الأسعار',
     purchaseRequests: 'طلبات الشراء (PR)',
     purchaseOrders: 'أوامر الشراء (PO)',

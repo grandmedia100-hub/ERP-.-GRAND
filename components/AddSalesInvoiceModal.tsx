@@ -84,20 +84,21 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
         return Array.from(names) as string[];
     }, [customers]);
 
-    // Auto-fill on initial load if editing
+    // Auto-fill on initial load if editing or pre-filled from Quotation / Delivery Note
     useEffect(() => {
-        if (isEditing && invoiceToEdit) {
-            setCustomerId(invoiceToEdit.customerId);
+        if (invoiceToEdit) {
+            setCustomerId(invoiceToEdit.customerId || '');
             setCompanyName(invoiceToEdit.companyName || '');
-            setDate(invoiceToEdit.date);
-            setItems((invoiceToEdit.items || []).map(item => {
+            setDate(invoiceToEdit.date || new Date().toISOString().split('T')[0]);
+            const prefillItems = (invoiceToEdit.items || []).map(item => {
                 const prod = products.find(p => p.id === item.productId || p.name === item.productName);
                 return {
                     ...item,
                     productCode: item.productCode || item.sku || prod?.sku || prod?.barcode || prod?.id || ''
                 };
-            }));
-            setPaymentMethod(invoiceToEdit.paymentMethod);
+            });
+            setItems(prefillItems.length > 0 ? prefillItems : [{ productName: '', productCode: '', description: '', quantity: 1, price: 0, cost: 0, total: 0, itemType: 'product' }]);
+            setPaymentMethod(invoiceToEdit.paymentMethod || 'اجل');
             setNotes(invoiceToEdit.notes || '');
             setSchedule(invoiceToEdit.paymentSchedule || []);
             setShowSchedule((invoiceToEdit.paymentSchedule && invoiceToEdit.paymentSchedule.length > 0) || false);
@@ -417,7 +418,12 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             printOptions,
             invoiceType: invoiceToEdit?.invoiceType || 'sale',
             isIntercompany,
-            targetBranchId: isIntercompany ? targetBranchId : undefined
+            targetBranchId: isIntercompany ? targetBranchId : undefined,
+            quotationId: invoiceToEdit?.quotationId,
+            productionOrderId: invoiceToEdit?.productionOrderId,
+            productionOrderCode: invoiceToEdit?.productionOrderCode,
+            deliveryNoteId: invoiceToEdit?.deliveryNoteId,
+            deliveryNoteCode: invoiceToEdit?.deliveryNoteCode,
         }, invoiceToEdit?.invoiceType || 'sale');
     };
 

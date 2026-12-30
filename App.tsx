@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense, lazy } from 'react';
-import type { Page, Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, Account, User, JournalEntry, JournalEntryLine, LogEntry, ThemeSettings, Quotation, TreasuryTransfer, StockTransaction, Warehouse, FixedAsset, DepreciationEntry, BillOfMaterials, ProductionOrder, ProductionPlan, ModulePostingSettings, PurchaseRequest, PurchaseOrder, PrintingJobOrder, ConsolidatedVendorInvoice, ToolingAsset, CustomerPaperTransaction } from './types.ts';
+import type { Page, Product, Customer, Supplier, SalesInvoice, PurchaseInvoice, CustomerPayment, SupplierPayment, Account, User, JournalEntry, JournalEntryLine, LogEntry, ThemeSettings, Quotation, TreasuryTransfer, StockTransaction, Warehouse, FixedAsset, DepreciationEntry, BillOfMaterials, ProductionOrder, ProductionPlan, DeliveryNote, ModulePostingSettings, PurchaseRequest, PurchaseOrder, PrintingJobOrder, ConsolidatedVendorInvoice, ToolingAsset, CustomerPaperTransaction } from './types.ts';
 
 // Core Eager Imports (Login, Layout, Dashboard)
 import Sidebar from './components/Sidebar.tsx';
@@ -29,6 +29,7 @@ const UsersManagement = lazy(() => import('./components/UsersManagement.tsx'));
 const AuditLog = lazy(() => import('./components/AuditLog.tsx'));
 const FixedAssets = lazy(() => import('./components/FixedAssets.tsx'));
 const Manufacturing = lazy(() => import('./components/Manufacturing.tsx'));
+const DeliveryNotes = lazy(() => import('./components/DeliveryNotes.tsx'));
 const PrintingJobOrders = lazy(() => import('./components/PrintingJobOrders.tsx'));
 const AccountingSettingsPage = lazy(() => import('./components/AccountingSettingsPage.tsx'));
 const CommandPalette = lazy(() => import('./components/CommandPalette.tsx'));
@@ -398,6 +399,7 @@ const App: React.FC = () => {
     const [billsOfMaterials, setBillsOfMaterials] = useKVServerState<BillOfMaterials>([], branchKey('billsOfMaterials'));
     const [productionOrders, setProductionOrders] = useKVServerState<ProductionOrder>([], branchKey('productionOrders'));
     const [productionPlans, setProductionPlans] = useKVServerState<ProductionPlan>([], branchKey('productionPlans'));
+    const [deliveryNotes, setDeliveryNotes] = useKVServerState<DeliveryNote>([], branchKey('deliveryNotes'));
     const [purchaseRequests, setPurchaseRequests] = useKVServerState<PurchaseRequest>([], branchKey('purchaseRequests'));
     const [purchaseOrders, setPurchaseOrders] = useKVServerState<PurchaseOrder>([], branchKey('purchaseOrders'));
     const [printingJobOrders, setPrintingJobOrders] = useKVServerState<PrintingJobOrder>([], branchKey('printingJobOrders'));
@@ -513,6 +515,7 @@ const App: React.FC = () => {
 
     const [salesInitialData, setSalesInitialData] = useState<Partial<SalesInvoice> | null>(null);
     const [manufacturingInitialOrder, setManufacturingInitialOrder] = useState<Partial<ProductionOrder> | null>(null);
+    const [deliveryNoteInitialData, setDeliveryNoteInitialData] = useState<Partial<DeliveryNote> | null>(null);
     const [initialPurchaseOrderData, setInitialPurchaseOrderData] = useState<Partial<PurchaseOrder> | null>(null);
     const [initialPurchaseInvoiceData, setInitialPurchaseInvoiceData] = useState<Partial<PurchaseInvoice> | null>(null);
 
@@ -957,15 +960,52 @@ const App: React.FC = () => {
     };
 
     const handleConvertToWorkOrder = (quote: Quotation) => {
+        const firstItem = quote.items?.[0];
+        const matchedProd = firstItem
+            ? products.find(p => (firstItem.productId && p.id === firstItem.productId) || p.name === firstItem.productName)
+            : undefined;
+        const unitPrices: Record<string, number> = {};
+        (quote.items || []).forEach(it => {
+            if (it.productId) unitPrices[it.productId] = Number(it.price) || 0;
+            if (it.productName) unitPrices[it.productName] = Number(it.price) || 0;
+        });
+
         const initialOrder: Partial<ProductionOrder> = {
-            name: `عن عرض سعر #${quote.id}`,
+            name: firstItem?.productName ? `تصنيع: ${firstItem.productName}` : `عن عرض سعر #${quote.id}`,
             customerId: quote.customerId,
             customerName: quote.customerName,
-            plannedQuantity: 1,
-            notes: `مُحول من عرض سعر رقم ${quote.id}`,
+            outputProductId: matchedProd?.id || firstItem?.productId || '',
+            outputProductName: matchedProd?.name || firstItem?.productName || '',
+            plannedQuantity: Number(firstItem?.quantity) || 1,
+            quotationId: quote.id,
+            quotationUnitPrices: unitPrices,
+            notes: `مُحول من عرض سعر رقم ${quote.id}${quote.notes ? ` — ${quote.notes}` : ''}`,
         };
         setManufacturingInitialOrder(initialOrder);
         setActivePage('manufacturing');
+    };
+
+    const handleCreateDeliveryNote = (prefill: Partial<DeliveryNote>) => {
+        setDeliveryNoteInitialData(prefill);
+        setActivePage('deliveryNotes');
+    };
+
+    const handleSetSalesInvoicesWithDeliveryLink: React.Dispatch<React.SetStateAction<SalesInvoice[]>> = (updater) => {
+        setSalesInvoices(prev => {
+            const next = typeof updater === 'function' ? updater(prev) : updater;
+            // If a newly added invoice references a deliveryNoteId, mark that delivery note as invoiced
+            const prevIds = new Set(prev.map(i => i.id));
+            const addedWithDn = next.filter(i => !prevIds.has(i.id) && i.deliveryNoteId);
+            if (addedWithDn.length > 0) {
+                setDeliveryNotes(dnPrev =>
+                    dnPrev.map(dn => {
+                        const inv = addedWithDn.find(a => a.deliveryNoteId === dn.id);
+                        return inv ? { ...dn, status: 'invoiced', salesInvoiceId: inv.id } : dn;
+                    })
+                );
+            }
+            return next;
+        });
     };
 
     const handleConvertPurchaseRequest = (request: PurchaseRequest) => {
@@ -1028,7 +1068,7 @@ const App: React.FC = () => {
         }
         if (activePage === 'sales' && hasPermission('access_sales')) {
             return <Sales
-                invoices={salesInvoices} setInvoices={setSalesInvoices}
+                invoices={salesInvoices} setInvoices={handleSetSalesInvoicesWithDeliveryLink}
                 customers={customers} products={products} setProducts={setProducts}
                 stockTransactions={stockTransactions} setStockTransactions={setStockTransactions}
                 customerPayments={customerPayments}
@@ -1040,6 +1080,22 @@ const App: React.FC = () => {
                 branches={branches}
                 currentBranchId={currentBranchId}
                 postingSettings={postingSettings}
+            />;
+        }
+        if (activePage === 'deliveryNotes' && hasPermission('access_delivery_notes')) {
+            return <DeliveryNotes
+                deliveryNotes={deliveryNotes}
+                setDeliveryNotes={setDeliveryNotes}
+                customers={customers}
+                products={products}
+                productionOrders={productionOrders}
+                quotations={quotations}
+                onConvertToInvoice={handleConvertQuote}
+                initialDeliveryNoteData={deliveryNoteInitialData}
+                onClearInitialData={() => setDeliveryNoteInitialData(null)}
+                currentBranchId={currentBranchId}
+                currentUser={currentUser}
+                logAction={logAction}
             />;
         }
         if (activePage === 'quotations' && hasPermission('access_quotations')) {
@@ -1161,6 +1217,9 @@ const App: React.FC = () => {
                 onClearInitialData={() => setManufacturingInitialOrder(null)}
                 postingSettings={postingSettings}
                 currentUser={currentUser}
+                deliveryNotes={deliveryNotes}
+                quotations={quotations}
+                onCreateDeliveryNote={handleCreateDeliveryNote}
             />;
         }
         if (activePage === 'printingJobs' && (hasPermission('access_printing_jobs') || hasPermission('access_manufacturing'))) {

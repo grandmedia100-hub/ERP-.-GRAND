@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import type {
   Product, Warehouse, BillOfMaterials, BOMItem, ProductionOrder, ProductionPlan,
   StockTransaction, ProductionExpense, ProductionOperation, ProductionScrap, ProductionPlanItem,
-  ModulePostingSettings, JournalEntry, Permission
+  ModulePostingSettings, JournalEntry, Permission, DeliveryNote, Quotation
 } from '../types.ts';
 import { showNotification } from '../services/notificationService.ts';
 import ManufacturingOrderSpecsSection from './ManufacturingOrderSpecsSection.tsx';
@@ -48,6 +48,9 @@ interface ManufacturingProps {
   postingSettings?: ModulePostingSettings;
   onOpenSettings?: () => void;
   currentUser?: any;
+  deliveryNotes?: DeliveryNote[];
+  quotations?: Quotation[];
+  onCreateDeliveryNote?: (prefill: Partial<DeliveryNote>) => void;
 }
 
 // ==================== Helper ====================
@@ -72,7 +75,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   productionOrders, setProductionOrders, productionPlans, setProductionPlans,
   stockTransactions, setStockTransactions, createJournalEntry, logAction, accounts, customers = [],
   journalEntries = [], setJournalEntries,
-  initialOrderData, onClearInitialData, postingSettings, onOpenSettings, currentUser
+  initialOrderData, onClearInitialData, postingSettings, onOpenSettings, currentUser,
+  deliveryNotes = [], quotations = [], onCreateDeliveryNote
 }) => {
   const hasPerm = (perm: Permission) => {
     if (!currentUser) return false;
@@ -162,6 +166,10 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
   const [actualQty, setActualQty] = useState(0);
 
   const [printingOrder, setPrintingOrder] = useState<ProductionOrder | null>(null);
+  const [addToPlanOrder, setAddToPlanOrder] = useState<ProductionOrder | null>(null);
+  const [targetPlanId, setTargetPlanId] = useState<string>('NEW');
+  const [addToPlanMachine, setAddToPlanMachine] = useState<string>(MACHINE_PRESETS[0]);
+  const [addToPlanReelWidth, setAddToPlanReelWidth] = useState<number>(REEL_WIDTH_PRESETS[0]);
 
   // ---- BOM Form ----
   const emptyBOM = (): Partial<BillOfMaterials> => ({
@@ -492,6 +500,119 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     }
   };
 
+  const handleTriggerDeliveryFromOrder = (order: ProductionOrder) => {
+    if (!onCreateDeliveryNote) return;
+    const prevDelivered = deliveryNotes
+      .filter((dn) => dn.productionOrderId === order.id && dn.status !== 'cancelled')
+      .reduce((sum, dn) => sum + (Number(dn.totalDeliveredQuantity) || 0), 0);
+    const remainingQty = Math.max(0, (order.plannedQuantity || 0) - prevDelivered);
+    const prod = products.find((p) => p.id === order.outputProductId || p.name === order.outputProductName);
+    const specs = order.orderSpecs;
+    const sizeLabel =
+      specs?.lengthCm && specs?.widthCm && specs?.heightCm
+        ? `${specs.lengthCm}×${specs.widthCm}×${specs.heightCm} سم`
+        : specs?.blankLengthCm && specs?.blankWidthCm
+        ? `شيت ${specs.blankLengthCm}×${specs.blankWidthCm} سم`
+        : '';
+    const perBundle = specs?.cartonsPerBundle || undefined;
+    const bundles = perBundle && remainingQty > 0 ? Math.ceil(remainingQty / perBundle) : undefined;
+    const q = order.quotationId ? quotations.find((qt) => qt.id === order.quotationId) : undefined;
+    const qItem = q?.items?.find((it) => (order.outputProductId && it.productId === order.outputProductId) || it.productName === order.outputProductName);
+    const unitPrice =
+      (order.outputProductId && order.quotationUnitPrices?.[order.outputProductId]) ??
+      (order.outputProductName && order.quotationUnitPrices?.[order.outputProductName]) ??
+      qItem?.price ??
+      prod?.salePrice ??
+      undefined;
+
+    const cust = customers.find((c) => c.id === order.customerId);
+    onCreateDeliveryNote({
+      customerId: order.customerId || '',
+      customerName: cust?.name || order.customerName || '',
+      companyName: cust?.companyName || '',
+      quotationId: order.quotationId,
+      productionOrderId: order.id,
+      productionOrderCode: order.code,
+      items: [
+        {
+          id: `DNI-${Date.now()}`,
+          productId: order.outputProductId,
+          productName: order.outputProductName || order.name,
+          productCode: prod?.sku || '',
+          sizeLabel,
+          orderedQuantity: order.plannedQuantity,
+          deliveredQuantity: remainingQty,
+          unit: prod?.unit || 'عدد',
+          bundlesCount: bundles,
+          unitsPerBundle: perBundle,
+          unitPrice,
+          notes: prevDelivered > 0 ? `تسليم جزئي (سابق: ${prevDelivered.toLocaleString('en-US')})` : '',
+        },
+      ],
+    });
+  };
+
+  const handleOpenAddToPlan = (order: ProductionOrder) => {
+    setAddToPlanOrder(order);
+    const activePlans = productionPlans.filter((p) => p.status !== 'completed' && p.status !== 'cancelled');
+    setTargetPlanId(activePlans[0]?.id || 'NEW');
+    setAddToPlanMachine(MACHINE_PRESETS[0]);
+    setAddToPlanReelWidth(order.orderSpecs?.corrugatorSheetWidthCm || order.orderSpecs?.blankWidthCm || REEL_WIDTH_PRESETS[0]);
+  };
+
+  const handleConfirmAddToPlan = () => {
+    if (!addToPlanOrder) return;
+    const order = addToPlanOrder;
+    const specs = order.orderSpecs;
+    const newItem: ProductionPlanItem = {
+      productId: order.outputProductId || '',
+      productName: order.outputProductName || order.name,
+      bomId: order.bomId || '',
+      bomName: order.bomName || '',
+      quantity: order.plannedQuantity || 1,
+      reelWidthCm: Number(addToPlanReelWidth) || undefined,
+      sheetLengthCm: specs?.corrugatorSheetLengthCm || specs?.blankLengthCm || undefined,
+      fluteType: specs?.fluteType || 'B',
+      sheetsCount: specs?.sheetsRequired || order.plannedQuantity || 0,
+      materialsSummary: [specs?.outerTestMaterial, specs?.fluteMaterial, specs?.innerLinerMaterial].filter(Boolean).join(' + ') || undefined,
+      machineName: addToPlanMachine,
+      quotationId: order.quotationId,
+      productionOrderId: order.id,
+      productionOrderCode: order.code,
+      customerId: order.customerId,
+      customerName: order.customerName,
+    };
+
+    if (targetPlanId === 'NEW') {
+      const today = new Date().toISOString().split('T')[0];
+      const newPlan: ProductionPlan = {
+        id: `PLN-${Date.now()}`,
+        code: generateCode('PLN'),
+        name: `خطة تشغيل ${today}`,
+        description: `تم إنشاؤها من أمر الشغل ${order.code}`,
+        date: today,
+        fromDate: today,
+        toDate: today,
+        customerId: order.customerId,
+        customerName: order.customerName,
+        warehouseId: order.outputWarehouseId || warehouses[0]?.id || '',
+        costAccountId: order.accountId || '',
+        items: [newItem],
+        status: 'in_progress',
+        createdAt: new Date().toISOString(),
+      };
+      setProductionPlans((prev) => [newPlan, ...prev]);
+      showNotification('success', 'تمت الإضافة للخطة', `تم إنشاء خطة ${newPlan.code} وإدراج أمر الشغل ${order.code}`);
+    } else {
+      setProductionPlans((prev) =>
+        prev.map((p) => (p.id === targetPlanId ? { ...p, items: [...(p.items || []), newItem] } : p))
+      );
+      showNotification('success', 'تمت الإضافة للخطة', `تم إدراج أمر الشغل ${order.code} في الخطة`);
+    }
+    setAddToPlanOrder(null);
+    setActiveTab('plans');
+  };
+
   React.useEffect(() => {
     if (initialOrderData) {
       setActiveTab('orders');
@@ -782,7 +903,9 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputProductName: orderForm.outputProductName || '',
         outputWarehouseId: orderForm.outputWarehouseId || warehouses[0]?.id || '',
         notes: orderForm.notes,
-        orderSpecs: orderForm.orderSpecs
+        orderSpecs: orderForm.orderSpecs,
+        quotationId: orderForm.quotationId,
+        quotationUnitPrices: orderForm.quotationUnitPrices,
       } : o));
       logAction(`تعديل أمر تصنيع: ${orderForm.code}`);
       alert('✅ تم تعديل أمر التصنيع بنجاح');
@@ -820,6 +943,8 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
         outputWarehouseId: orderForm.outputWarehouseId || warehouses[0]?.id || '',
         notes: orderForm.notes,
         orderSpecs: orderForm.orderSpecs,
+        quotationId: orderForm.quotationId,
+        quotationUnitPrices: orderForm.quotationUnitPrices,
         createdAt: new Date().toISOString()
       };
       setProductionOrders(prev => [order, ...prev]);
@@ -1422,6 +1547,36 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               <span>إلغاء الترحيل</span>
                             </button>
                           )}
+
+                          {/* Next Stage: Add to Plan & Issue Delivery Note */}
+                          {order.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddToPlan(order)}
+                              className="bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 px-2 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1"
+                              title="إدراج أمر الشغل في خطة التشغيل"
+                            >
+                              <span>📅</span>
+                              <span>لخطة</span>
+                            </button>
+                          )}
+                          {order.status !== 'cancelled' && onCreateDeliveryNote && (() => {
+                            const deliv = deliveryNotes
+                              .filter((dn) => dn.productionOrderId === order.id && dn.status !== 'cancelled')
+                              .reduce((s, dn) => s + (Number(dn.totalDeliveredQuantity) || 0), 0);
+                            const rem = Math.max(0, (order.plannedQuantity || 0) - deliv);
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleTriggerDeliveryFromOrder(order)}
+                                className="bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center gap-1"
+                                title={deliv > 0 ? `تم تسليم ${deliv} — متبقي ${rem}` : 'إصدار إذن تسليم بضاعة'}
+                              >
+                                <span>🚚</span>
+                                <span>{deliv > 0 ? `تسليم (متبقي ${rem.toLocaleString('en-US')})` : 'إذن تسليم'}</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>
@@ -3588,16 +3743,57 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                               <td className="p-2.5 font-bold text-gray-800">{r.materialsSummary}</td>
                               <td className="p-2.5 text-center font-bold text-emerald-700">{r.sheetsCount.toLocaleString('en-US')} شيت</td>
                               <td className="p-2.5 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setViewingPlan(null);
-                                    handleConvertPlanItemToOrder(viewingPlan, r.item);
-                                  }}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm"
-                                >
-                                  ⚡ أمر تصنيع
-                                </button>
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setViewingPlan(null);
+                                      handleConvertPlanItemToOrder(viewingPlan, r.item);
+                                    }}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm"
+                                  >
+                                    ⚡ أمر تصنيع
+                                  </button>
+                                  {onCreateDeliveryNote && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const linkedOrder = r.item.productionOrderId
+                                          ? productionOrders.find((o) => o.id === r.item.productionOrderId)
+                                          : undefined;
+                                        setViewingPlan(null);
+                                        if (linkedOrder) {
+                                          handleTriggerDeliveryFromOrder(linkedOrder);
+                                        } else {
+                                          const prod = products.find((p) => p.id === r.item.productId || p.name === r.item.productName);
+                                          onCreateDeliveryNote({
+                                            customerId: r.item.customerId || viewingPlan.customerId || '',
+                                            customerName: r.item.customerName || viewingPlan.customerName || '',
+                                            quotationId: r.item.quotationId,
+                                            planId: viewingPlan.id,
+                                            planCode: viewingPlan.code,
+                                            items: [
+                                              {
+                                                id: `DNI-${Date.now()}`,
+                                                productId: r.item.productId,
+                                                productName: r.item.productName,
+                                                productCode: prod?.sku || '',
+                                                sizeLabel: r.sheetLengthCm && r.reelWidthCm ? `${r.sheetLengthCm}×${r.reelWidthCm} سم` : '',
+                                                orderedQuantity: r.item.quantity,
+                                                deliveredQuantity: r.item.quantity,
+                                                unit: prod?.unit || 'عدد',
+                                                unitPrice: prod?.salePrice,
+                                              },
+                                            ],
+                                          });
+                                        }
+                                      }}
+                                      className="bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-sm"
+                                    >
+                                      🚚 تسليم
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3800,6 +3996,80 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
                   <div className="border-t border-dashed pt-1 text-gray-400">التوقيع</div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Add Order to Production Plan Modal */}
+      {addToPlanOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4" dir="rtl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-base font-extrabold text-gray-900">📅 إدراج أمر الشغل في خطة التشغيل</h3>
+              <button onClick={() => setAddToPlanOrder(null)} className="text-gray-400 hover:text-gray-700 text-xl">×</button>
+            </div>
+            <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs space-y-1">
+              <div>أمر الشغل: <strong>{addToPlanOrder.code}</strong></div>
+              <div>الصنف: <strong>{addToPlanOrder.outputProductName || addToPlanOrder.name}</strong> ({addToPlanOrder.plannedQuantity.toLocaleString('en-US')})</div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">اختر الخطة</label>
+              <select
+                value={targetPlanId}
+                onChange={(e) => setTargetPlanId(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+              >
+                <option value="NEW">+ إنشاء خطة جديدة بتاريخ اليوم</option>
+                {productionPlans
+                  .filter((p) => p.status !== 'completed' && p.status !== 'cancelled')
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name} ({p.date})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">الماكينة</label>
+                <select
+                  value={addToPlanMachine}
+                  onChange={(e) => setAddToPlanMachine(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  {MACHINE_PRESETS.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">عرض البكرة (سم)</label>
+                <select
+                  value={addToPlanReelWidth}
+                  onChange={(e) => setAddToPlanReelWidth(Number(e.target.value))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  {REEL_WIDTH_PRESETS.map((w) => (
+                    <option key={w} value={w}>{w} سم</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setAddToPlanOrder(null)}
+                className="px-4 py-2 rounded-lg border border-gray-300 text-xs font-bold text-gray-700"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAddToPlan}
+                className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm"
+              >
+                إدراج في الخطة
+              </button>
             </div>
           </div>
         </div>

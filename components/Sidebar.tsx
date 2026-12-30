@@ -70,6 +70,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       targetPage: 'sales',
       subItems: [
         { id: 'sales', label: 'فواتير ومرتجعات المبيعات', icon: '📄' },
+        { id: 'deliveryNotes', label: 'أذون تسليم البضاعة (منتج جاهز)', icon: '🚚', permission: 'access_delivery_notes' },
         { id: 'quotations', label: 'عروض الأسعار', icon: '📝', permission: 'access_quotations' },
         { id: 'customers', label: 'العملاء وحساباتهم', icon: '👥', permission: 'access_customers' },
       ]

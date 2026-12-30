@@ -1,5 +1,5 @@
 
-export type Page = 'dashboard' | 'sales' | 'purchases' | 'purchaseReturns' | 'purchaseRequests' | 'purchaseOrders' | 'inventory' | 'warehouse' | 'customers' | 'suppliers' | 'reports' | 'treasury' | 'settings' | 'accountingSettings' | 'chartOfAccounts' | 'users' | 'backup' | 'quotations' | 'auditLog' | 'journalEntries' | 'fixedAssets' | 'manufacturing' | 'printingJobs';
+export type Page = 'dashboard' | 'sales' | 'deliveryNotes' | 'purchases' | 'purchaseReturns' | 'purchaseRequests' | 'purchaseOrders' | 'inventory' | 'warehouse' | 'customers' | 'suppliers' | 'reports' | 'treasury' | 'settings' | 'accountingSettings' | 'chartOfAccounts' | 'users' | 'backup' | 'quotations' | 'auditLog' | 'journalEntries' | 'fixedAssets' | 'manufacturing' | 'printingJobs';
 
 export type TreasuryAccountType = 'الخزينة الرئيسية' | 'انستاباى' | 'فودافون كاش' | 'بنك فيصل' | 'البنك الاهلى' | (string & {});
 
@@ -19,6 +19,11 @@ export type Permission =
   | 'create_quotation'
   | 'edit_quotation'
   | 'convert_quotation'
+  | 'access_delivery_notes'
+  | 'create_delivery_note'
+  | 'edit_delivery_note'
+  | 'delete_delivery_note'
+  | 'convert_delivery_note_to_invoice'
   | 'access_customers'
   | 'create_customer'
   | 'edit_customer'
@@ -357,6 +362,12 @@ export interface SalesInvoice {
   branchId?: string;
   isIntercompany?: boolean;
   targetBranchId?: string;
+  // End-to-end workflow lineage
+  quotationId?: string;
+  productionOrderId?: string;
+  productionOrderCode?: string;
+  deliveryNoteId?: string;
+  deliveryNoteCode?: string;
 }
 
 export interface LogEntry {
@@ -700,6 +711,12 @@ export interface ProductionPlanItem {
   sheetsCount?: number;
   materialsSummary?: string;
   machineName?: string;
+  // Workflow lineage
+  quotationId?: string;
+  productionOrderId?: string;
+  productionOrderCode?: string;
+  customerId?: string;
+  customerName?: string;
 }
 
 export interface ProductionPlan {
@@ -886,6 +903,52 @@ export interface ProductionOrder {
   outputWarehouseId: string;
   journalEntryId?: string;
   orderSpecs?: ProductionOrderSpecs;
+  notes?: string;
+  createdAt: string;
+  // Workflow lineage
+  quotationId?: string;
+  quotationUnitPrices?: Record<string, number>;
+}
+
+// ==================== Delivery Notes (إذن تسليم البضاعة - بدون أسعار) ====================
+export interface DeliveryNoteItem {
+  id: string;
+  productId?: string;
+  productName: string;
+  productCode?: string;
+  sizeLabel?: string;
+  orderedQuantity?: number;
+  deliveredQuantity: number;
+  unit?: string;
+  bundlesCount?: number;
+  unitsPerBundle?: number;
+  /** Stored internally from linked Quotation for one-click Sales Invoice conversion; never printed on Delivery Note */
+  unitPrice?: number;
+  notes?: string;
+}
+
+export type DeliveryNoteStatus = 'draft' | 'delivered' | 'invoiced' | 'cancelled';
+
+export interface DeliveryNote {
+  id: string;
+  code: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  companyName?: string;
+  branchId?: string;
+  quotationId?: string;
+  productionOrderId?: string;
+  productionOrderCode?: string;
+  planId?: string;
+  planCode?: string;
+  salesInvoiceId?: string;
+  driverName?: string;
+  vehicleNumber?: string;
+  recipientName?: string;
+  items: DeliveryNoteItem[];
+  totalDeliveredQuantity: number;
+  status: DeliveryNoteStatus;
   notes?: string;
   createdAt: string;
 }
@@ -1261,6 +1324,7 @@ export type SequenceModuleKey =
   | 'purchaseOrders'        // أوامر الشراء PO
   | 'printingJobOrders'     // أوامر تشغيل المطبوعات
   | 'productionOrders'      // أوامر التصنيع والكرتون
+  | 'deliveryNotes'         // أذون تسليم البضاعة
   | 'customers'             // أكواد العملاء
   | 'suppliers'             // أكواد الموردين
   | 'products'              // أكواد الأصناف والمنتجات
