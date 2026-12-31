@@ -54,6 +54,20 @@ export function createDefaultOrderSpecs(cartonName = ''): ProductionOrderSpecs {
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/**
+ * Computes staples per carton from carton height (1 staple every 4 cm, rounded up).
+ */
+export function calcStaplesFromHeight(
+  heightCm?: number,
+  finishingMethod?: 'staple' | 'glue' | 'both' | string,
+  stepCm = 4
+): number {
+  if (finishingMethod === 'glue') return 0;
+  const h = Number(heightCm) || 0;
+  if (h > 0) return Math.max(1, Math.ceil(h / stepCm));
+  return 4;
+}
+
 export function createDefaultCartonPart(partName = 'القاعدة', id?: string): CartonPartSpec {
   return {
     id: id || `PART-${Date.now()}-${Math.floor(Math.random() * 1000)}`,

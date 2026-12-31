@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { CartonPartSpec, ProductionOrderSpecs } from '../types.ts';
 import {
   DEFAULT_FLUTE_FACTORS,
+  calcStaplesFromHeight,
   createDefaultOrderSpecs,
   createDefaultCartonPart,
   recalculateOrderSpecs,
@@ -305,7 +306,17 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
           </div>
           <div>
             <label className="block font-bold text-gray-700 mb-1">ارتفاع الكرتونة (سم)</label>
-            <input type="number" step="any" value={s.heightCm || ''} onChange={(e) => updateAndRecalc({ heightCm: parseFloat(e.target.value) || 0 }, false)} className="w-full p-2 border rounded-lg bg-white text-center font-bold" />
+            <input
+              type="number"
+              step="any"
+              value={s.heightCm || ''}
+              onChange={(e) => {
+                const newHeight = parseFloat(e.target.value) || 0;
+                const autoStaples = calcStaplesFromHeight(newHeight, s.finishingMethod);
+                updateAndRecalc({ heightCm: newHeight, staplesPerCarton: autoStaples });
+              }}
+              className="w-full p-2 border rounded-lg bg-white text-center font-bold"
+            />
           </div>
           <div>
             <label className="block font-bold text-blue-800 mb-1">طول مساحة العمل (سم)</label>
@@ -626,7 +637,16 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
             <label className="block font-bold text-gray-700 mb-1">طريقة التقفيل</label>
             <select
               value={s.finishingMethod || 'staple'}
-              onChange={(e) => updateAndRecalc({ finishingMethod: e.target.value as any })}
+              onChange={(e) => {
+                const nextMethod = e.target.value as 'staple' | 'glue' | 'both';
+                const patch: Partial<ProductionOrderSpecs> = { finishingMethod: nextMethod };
+                if (nextMethod === 'glue') {
+                  patch.staplesPerCarton = 0;
+                } else if ((Number(s.heightCm) || 0) > 0) {
+                  patch.staplesPerCarton = calcStaplesFromHeight(s.heightCm, nextMethod);
+                }
+                updateAndRecalc(patch);
+              }}
               className="w-full p-2 border rounded-lg bg-white font-bold"
             >
               <option value="staple">تدبيس (دبوس)</option>
@@ -635,7 +655,9 @@ const ManufacturingOrderSpecsSection: React.FC<ManufacturingOrderSpecsSectionPro
             </select>
           </div>
           <div>
-            <label className="block font-bold text-gray-700 mb-1">دبوس / كرتونة</label>
+            <label className="block font-bold text-gray-700 mb-1">
+              دبوس / كرتونة <span className="text-[10px] font-normal text-purple-700">(كل 4 سم)</span>
+            </label>
             <input type="number" min="0" value={s.staplesPerCarton ?? 4} onChange={(e) => updateAndRecalc({ staplesPerCarton: parseInt(e.target.value, 10) || 0 })} disabled={s.finishingMethod === 'glue'} className="w-full p-2 border rounded-lg bg-white text-center font-bold disabled:opacity-50" />
           </div>
           <div>
