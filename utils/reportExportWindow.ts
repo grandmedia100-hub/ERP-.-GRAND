@@ -298,6 +298,11 @@ export function enhanceReportHtml(rawHtml: string, options: ReportExportOptions 
   // Remove legacy auto-print / auto-close inline scripts so the toolbar stays usable
   html = html.replace(/<script>\s*window\.onload\s*=\s*function\(\)\s*\{[\s\S]*?\}\s*;?\s*<\/script>/gi, '');
 
+  // If rawHtml is a fragment (no <body> tag), wrap it in a full HTML document first
+  if (!/<body[\s>]/i.test(html)) {
+    html = `<!DOCTYPE html>\n<html dir="rtl" lang="ar">\n<head><meta charset="UTF-8"><title>${safeTitleHtml}</title></head>\n<body>\n${html}\n</body>\n</html>`;
+  }
+
   // Ensure DOCTYPE & rtl/ar html tag if missing
   if (!/<!DOCTYPE\s+html>/i.test(html)) {
     html = `<!DOCTYPE html>\n${html}`;
