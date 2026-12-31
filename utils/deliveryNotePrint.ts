@@ -10,6 +10,7 @@ const escapeHtml = (val: unknown): string =>
 
 export function buildDeliveryNoteHtml(note: DeliveryNote): string {
   const company = getActiveCompanyInfo();
+  const logoSrc = company.logo || (company as any).logoUrl || '';
   const totalBundles = (note.items || []).reduce((sum, it) => sum + (Number(it.bundlesCount) || 0), 0);
   const totalDelivered = (note.items || []).reduce((sum, it) => sum + (Number(it.deliveredQuantity) || 0), 0);
 
@@ -37,7 +38,7 @@ export function buildDeliveryNoteHtml(note: DeliveryNote): string {
     <div dir="rtl" style="font-family:'Cairo','Segoe UI',Tahoma,sans-serif;color:#0f172a;padding:24px;max-width:840px;margin:0 auto;background:#fff;">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0f766e;padding-bottom:14px;margin-bottom:16px;">
         <div style="display:flex;align-items:center;gap:12px;">
-          ${company.logoUrl ? `<img src="${escapeHtml(company.logoUrl)}" alt="Logo" style="height:64px;width:auto;object-fit:contain;border-radius:8px;" />` : ''}
+          ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="Logo" style="height:64px;width:auto;object-fit:contain;border-radius:8px;" />` : ''}
           <div>
             <h1 style="margin:0;font-size:20px;font-weight:900;color:#0f172a;">${escapeHtml(company.name || 'الشركة')}</h1>
             ${company.address ? `<div style="font-size:12.5px;font-weight:700;color:#1e293b;margin-top:2px;">${escapeHtml(company.address)}</div>` : ''}
