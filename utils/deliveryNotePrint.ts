@@ -87,7 +87,7 @@ export function buildDeliveryNoteHtml(note: DeliveryNote): string {
             <td style="padding:8px;border:1px solid #cbd5e1;text-align:center;">${totalBundles > 0 ? totalBundles.toLocaleString('en-US') : '—'}</td>
             <td style="padding:8px;border:1px solid #cbd5e1;text-align:center;">—</td>
             <td style="padding:8px;border:1px solid #cbd5e1;text-align:center;color:#065f46;font-size:14px;">${totalDelivered.toLocaleString('en-US')}</td>
-            <td style="padding:8px;border:1px solid #cbd5e1;">بدون أسعار</td>
+            <td style="padding:8px;border:1px solid #cbd5e1;"></td>
           </tr>
         </tfoot>
       </table>
