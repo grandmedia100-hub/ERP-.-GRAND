@@ -68,13 +68,27 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
     // Search State
     const [customerSearchTerm, setCustomerSearchTerm] = useState('');
     const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
-    const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
-
     const branchWarehouses = useMemo(() => getActiveBranchWarehouses(products), [products]);
-    const warehouseFilteredProducts = useMemo(
-        () => filterProductsByWarehouse(products, selectedWarehouseId, branchWarehouses),
-        [products, selectedWarehouseId, branchWarehouses]
-    );
+    const defaultFinishedWarehouseId = useMemo(() => {
+        const wh = branchWarehouses.find(w => /تام|جاهز|منتج تام|إنتاج جاهز|انتاج جاهز|finished/i.test(w.name));
+        return wh?.id || '__FINISHED_ONLY__';
+    }, [branchWarehouses]);
+    const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>(() => defaultFinishedWarehouseId);
+
+    useEffect(() => {
+        setSelectedWarehouseId(defaultFinishedWarehouseId);
+    }, [invoiceToEdit, defaultFinishedWarehouseId]);
+
+    const warehouseFilteredProducts = useMemo(() => {
+        if (selectedWarehouseId === '__FINISHED_ONLY__') {
+            return products.filter(p => {
+                const isRawByWh = p.warehouseName && /خام|مواد خام|raw/i.test(p.warehouseName);
+                const isRawByType = p.productType && /خام|raw/i.test(p.productType);
+                return !isRawByWh && !isRawByType;
+            });
+        }
+        return filterProductsByWarehouse(products, selectedWarehouseId, branchWarehouses);
+    }, [products, selectedWarehouseId, branchWarehouses]);
 
     const isEditing = !!invoiceToEdit && !!invoiceToEdit.id;
 
@@ -603,10 +617,11 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
                             onChange={(e) => setSelectedWarehouseId(e.target.value)}
                             className="p-1.5 px-3 border border-blue-300 rounded-lg bg-white text-xs font-bold text-gray-800 min-w-[220px]"
                         >
-                            <option value="">كل المخازن ({products.length} صنف)</option>
+                            <option value="__FINISHED_ONLY__">المنتج التام / الإنتاج الجاهز فقط</option>
                             {branchWarehouses.map(wh => (
                                 <option key={wh.id} value={wh.id}>{wh.name}</option>
                             ))}
+                            <option value="">كل المخازن ({products.length} صنف)</option>
                         </select>
                     </div>
 
