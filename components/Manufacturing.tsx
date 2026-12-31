@@ -119,6 +119,9 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
     const cleanName = quickProductForm.name.trim();
     if (!cleanName) return alert('يرجى إدخال اسم الصنف');
     const wh = warehouses.find(w => w.id === quickProductForm.warehouseId);
+    const linkedCust = showOrderModal && orderForm.customerId
+      ? customers.find(c => c.id === orderForm.customerId)
+      : undefined;
     const newProd: Product = {
       id: `PROD-${Date.now()}`,
       name: cleanName,
@@ -131,6 +134,7 @@ const Manufacturing: React.FC<ManufacturingProps> = ({
       warehouseId: quickProductForm.warehouseId || '',
       warehouseName: wh?.name || '',
       productType: quickProductForm.productType || 'منتج تام',
+      ...(linkedCust ? { customerId: linkedCust.id, customerName: linkedCust.name } : {}),
     };
     setProducts(prev => [newProd, ...prev]);
     setBomForm(p => ({

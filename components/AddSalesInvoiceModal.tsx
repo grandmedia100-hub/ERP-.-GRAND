@@ -90,6 +90,39 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
         return filterProductsByWarehouse(products, selectedWarehouseId, branchWarehouses);
     }, [products, selectedWarehouseId, branchWarehouses]);
 
+    // Prioritize selected customer's products first (linked via customerId OR previously sold to them), followed by the rest
+    const customerSpecificProductIds = useMemo(() => {
+        const ids = new Set<string>();
+        if (!customerId) return ids;
+        products.forEach(p => {
+            if (p.customerId && p.customerId === customerId) ids.add(p.id);
+        });
+        existingInvoices.forEach(inv => {
+            if (inv.status !== 'voided' && inv.customerId === customerId) {
+                (inv.items || []).forEach(it => {
+                    if (it.productId) ids.add(it.productId);
+                });
+            }
+        });
+        return ids;
+    }, [customerId, products, existingInvoices]);
+
+    const prioritizedProducts = useMemo(() => {
+        if (!customerId || customerSpecificProductIds.size === 0) {
+            return warehouseFilteredProducts;
+        }
+        const mine: Product[] = [];
+        const others: Product[] = [];
+        warehouseFilteredProducts.forEach(p => {
+            if (customerSpecificProductIds.has(p.id)) {
+                mine.push(p);
+            } else {
+                others.push(p);
+            }
+        });
+        return [...mine, ...others];
+    }, [warehouseFilteredProducts, customerId, customerSpecificProductIds]);
+
     const isEditing = !!invoiceToEdit && !!invoiceToEdit.id;
 
     // Extract unique company names for the dropdown
@@ -447,13 +480,17 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
             aria-modal="true" role="dialog" onClick={onClose}
         >
             <datalist id="products-datalist-sales">
-                {warehouseFilteredProducts.map(p => (
-                    <option key={p.id} value={p.name}>{`كود: ${p.sku || p.id} | سعر: ${p.salePrice} | رصيد: ${p.quantity}`}</option>
+                {prioritizedProducts.map(p => (
+                    <option key={p.id} value={p.name}>
+                        {`${customerSpecificProductIds.has(p.id) ? '★ [خاص بالعميل] ' : ''}كود: ${p.sku || p.id} | سعر: ${p.salePrice} | رصيد: ${p.quantity}`}
+                    </option>
                 ))}
             </datalist>
             <datalist id="products-codes-datalist-sales">
-                {warehouseFilteredProducts.map(p => (
-                    <option key={p.id} value={p.sku || p.id}>{`${p.name} (سعر: ${p.salePrice})`}</option>
+                {prioritizedProducts.map(p => (
+                    <option key={p.id} value={p.sku || p.id}>
+                        {`${customerSpecificProductIds.has(p.id) ? '★ ' : ''}${p.name} (سعر: ${p.salePrice})`}
+                    </option>
                 ))}
             </datalist>
             <div
@@ -607,9 +644,14 @@ const AddSalesInvoiceModal: React.FC<AddSalesInvoiceModalProps> = ({ onClose, on
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2">
-                        <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
+                        <div className="flex items-center gap-2 text-xs font-bold text-blue-900 flex-wrap">
                             <span>🏭</span>
                             <label htmlFor="sales-warehouse-filter">تصفية الأصناف حسب المخزن:</label>
+                            {customerId && customerSpecificProductIds.size > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px]">
+                                    ★ تظهر أولاً أصناف العميل ({prioritizedProducts.filter(p => customerSpecificProductIds.has(p.id)).length}) ثم باقي أصناف المخزن
+                                </span>
+                            )}
                         </div>
                         <select
                             id="sales-warehouse-filter"
