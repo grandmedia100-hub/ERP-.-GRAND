@@ -179,11 +179,11 @@ const AccountNode: React.FC<AccountNodeProps> = ({
               تعديل
             </button>
 
-            {/* Delete button */}
-            {!account.isSystem && (
+            {/* Delete button (for all sub-accounts, i.e., accounts with a parentId) */}
+            {!!account.parentId && (
               <button
                 onClick={() => onDeleteAccount(account)}
-                title="حذف الحساب"
+                title="حذف الحساب الفرعي"
                 className="flex items-center gap-1 px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium transition-colors border border-red-200"
               >
                 <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
@@ -706,15 +706,15 @@ const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
 
   // ── Delete flow ─────────────────────────────────────────────────────
   const handleDeleteAccount = (account: Account) => {
-    if (account.isSystem) {
-      showInfo(`الحساب "${account.name}" هو حساب نظامي أساسي لا يمكن حذفه.`);
+    if (!account.parentId) {
+      showInfo(`الحساب "${account.name}" هو حساب رئيسي أساسي في الشجرة لا يمكن حذفه.`);
       return;
     }
 
     const childAccounts = accounts.filter(a => a.parentId === account.id);
     if (childAccounts.length > 0) {
       showInfo(
-        `لا يمكن حذف الحساب "${account.name}" لوجود عدد ${childAccounts.length} حساب تابع. يرجى نقل الحسابات الفرعية أولاً.`
+        `لا يمكن حذف الحساب "${account.name}" لوجود عدد ${childAccounts.length} حساب تابع. يرجى حذف أو نقل الحسابات الفرعية أولاً.`
       );
       return;
     }
@@ -724,13 +724,16 @@ const ChartOfAccounts: React.FC<ChartOfAccountsProps> = ({
       return Array.isArray(lines) && lines.some((l: any) => l.accountId === account.id || l.accountId === account.code);
     });
 
-    let warning = '';
+    const warnings: string[] = [];
+    if (account.isSystem) {
+      warnings.push('هذا الحساب مُعلَّم كحساب نظامي؛ تأكد من عدم ارتباطه بالتوجيه المحاسبي التلقائي قبل الحذف.');
+    }
     if (hasMovements) {
-      warning = `تنبيه: هذا الحساب مسجل عليه حركات قيود يومية وسندات. حذفه سيؤثر على توازن الدليل المحاسبي.`;
+      warnings.push('هذا الحساب مسجل عليه حركات قيود يومية وسندات، وحذفه سيؤثر على توازن الدليل المحاسبي.');
     }
 
     setDeleteTarget(account);
-    setDeleteWarning(warning);
+    setDeleteWarning(warnings.join(' '));
     setIsDeleteModalOpen(true);
   };
 
