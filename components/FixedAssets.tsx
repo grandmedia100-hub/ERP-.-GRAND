@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import type { FixedAsset, DepreciationEntry, JournalEntry, DepreciationMethod, Account } from '../types.ts';
+import ExcelImportModal from './ExcelImportModal.tsx';
 
 interface FixedAssetsProps {
   fixedAssets: FixedAsset[];
@@ -16,6 +17,7 @@ const FixedAssets: React.FC<FixedAssetsProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'register' | 'depreciation'>('register');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // New Asset State
   const [newAsset, setNewAsset] = useState<Partial<FixedAsset>>({
@@ -182,11 +184,20 @@ const FixedAssets: React.FC<FixedAssetsProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-3xl font-bold text-gray-800">الأصول الثابتة والإهلاكات</h1>
-        <button onClick={() => setIsAddModalOpen(true)} className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg font-bold shadow-md transition-colors">
-          + إضافة أصل جديد
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold shadow-md transition-colors flex items-center gap-1.5"
+          >
+            <span>📥</span>
+            <span>استيراد من Excel</span>
+          </button>
+          <button onClick={() => setIsAddModalOpen(true)} className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg font-bold shadow-md transition-colors">
+            + إضافة أصل جديد
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -425,6 +436,16 @@ const FixedAssets: React.FC<FixedAssetsProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {isImportModalOpen && (
+        <ExcelImportModal
+          importType="fixedAssets"
+          onClose={() => setIsImportModalOpen(false)}
+          onImport={(importedAssets) => {
+            setFixedAssets(prev => [...prev, ...(importedAssets as FixedAsset[])]);
+            logAction(`استيراد ${importedAssets.length} أصل ثابت من ملف Excel`);
+          }}
+        />
       )}
     </div>
   );

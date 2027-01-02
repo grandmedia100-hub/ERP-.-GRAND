@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import type { Warehouse, Product } from '../types.ts';
 
-export type ImportType = 'products' | 'customers' | 'suppliers';
+export type ImportType = 'products' | 'customers' | 'suppliers' | 'fixedAssets';
 
 interface ExcelImportModalProps {
   importType: ImportType;
@@ -44,12 +45,24 @@ const COLUMNS: Record<ImportType, { key: string; label: string; required?: boole
     { key: 'taxNumber', label: 'الرقم الضريبي' },
     { key: 'openingBalance', label: 'الرصيد الافتتاحي' },
   ],
+  fixedAssets: [
+    { key: 'name', label: 'اسم الأصل', required: true },
+    { key: 'category', label: 'التصنيف' },
+    { key: 'purchaseDate', label: 'تاريخ الشراء' },
+    { key: 'purchaseCost', label: 'تكلفة الشراء', required: true },
+    { key: 'usefulLifeYears', label: 'العمر الإنتاجي' },
+    { key: 'salvageValue', label: 'قيمة الخردة' },
+    { key: 'accumulatedDepreciation', label: 'مجمع الإهلاك السابق' },
+    { key: 'depreciationMethod', label: 'طريقة الإهلاك' },
+    { key: 'notes', label: 'ملاحظات' },
+  ],
 };
 
 const TITLE: Record<ImportType, string> = {
   products: 'استيراد الأصناف من Excel',
   customers: 'استيراد العملاء من Excel',
   suppliers: 'استيراد الموردين من Excel',
+  fixedAssets: 'استيراد الأصول الثابتة من Excel',
 };
 
 // =========== CSV Parser (handles commas inside quotes) ===========
@@ -104,14 +117,23 @@ function downloadTemplate(type: ImportType) {
     'الهاتف': '01012345678', 'البريد الإلكتروني': 'info@company.com',
     'العنوان': 'القاهرة', 'الرقم الضريبي': '123456789',
     'الرصيد الافتتاحي': '0',
+    'اسم الأصل': 'ماكينة تكسير كرتون',
+    'تاريخ الشراء': new Date().toISOString().split('T')[0],
+    'تكلفة الشراء': '250000',
+    'العمر الإنتاجي': '10',
+    'قيمة الخردة': '10000',
+    'مجمع الإهلاك السابق': '0',
+    'طريقة الإهلاك': 'قسط ثابت',
+    'ملاحظات': 'خط الإنتاج الرئيسي',
   };
-  const exampleRow = cols.map(c => example[c.label] || '').join(',');
-  const csv = `\uFEFF${header}\n${exampleRow}`;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = `template_${type}.csv`; a.click();
-  URL.revokeObjectURL(url);
+  if (type === 'fixedAssets') example['التصنيف'] = 'آلات ومعدات';
+
+  const headerRow = cols.map(c => c.label);
+  const exampleRow = cols.map(c => example[c.label] || '');
+  const ws = XLSX.utils.aoa_to_sheet([headerRow, exampleRow]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Template');
+  XLSX.writeFile(wb, `template_${type}.xlsx`);
 }
 
 // =========== Main Modal ===========
@@ -126,51 +148,72 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ importType, onClose
   const fileRef = useRef<HTMLInputElement>(null);
   const cols = COLUMNS[importType];
 
-  const handleFile = (file: File) => {
-    setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const rows = parseCSV(text);
-      if (rows.length < 2) { setErrors(['الملف فارغ أو لا يحتوي على بيانات']); return; }
+  const processRows = (rows: string[][]) => {
+    if (rows.length < 2) { setErrors(['الملف فارغ أو لا يحتوي على بيانات']); return; }
 
-      const header = rows[0];
-      // Map header labels to keys
-      const colMap: Record<number, string> = {};
-      cols.forEach(col => {
-        const idx = header.findIndex(h => h.trim() === col.label);
-        if (idx !== -1) colMap[idx] = col.key;
-      });
+    const header = rows[0].map(h => String(h ?? '').trim());
+    // Map header labels to keys
+    const colMap: Record<number, string> = {};
+    cols.forEach(col => {
+      const idx = header.findIndex(h => h === col.label || h.replace(/\s*\*$/, '').trim() === col.label);
+      if (idx !== -1) colMap[idx] = col.key;
+    });
 
-      const errs: string[] = [];
-      const parsed: any[] = [];
+    const errs: string[] = [];
+    const parsed: any[] = [];
+    const numericKeys = new Set([
+      'quantity', 'costPrice', 'salePrice', 'lowStockThreshold', 'openingBalance',
+      'purchaseCost', 'usefulLifeYears', 'salvageValue', 'accumulatedDepreciation'
+    ]);
 
-      rows.slice(1).forEach((row, rowIdx) => {
-        if (row.every(c => !c)) return; // skip empty rows
-        const obj: any = { id: `${importType.charAt(0).toUpperCase()}-IMP-${Date.now()}-${rowIdx}` };
-        Object.entries(colMap).forEach(([idxStr, key]) => {
-          const val = row[parseInt(idxStr)] || '';
-          // Numeric fields
-          if (['quantity', 'costPrice', 'salePrice', 'lowStockThreshold', 'openingBalance'].includes(key)) {
-            obj[key] = parseFloat(val) || 0;
-          } else {
-            obj[key] = val;
-          }
-        });
-        // Validate required
-        const missing = cols.filter(c => c.required && !obj[c.key]);
-        if (missing.length) {
-          errs.push(`الصف ${rowIdx + 2}: الحقل "${missing.map(m => m.label).join('، ')}" مطلوب`);
+    rows.slice(1).forEach((row, rowIdx) => {
+      if (!row || row.every(c => String(c ?? '').trim() === '')) return; // skip empty rows
+      const obj: any = { id: `${importType.charAt(0).toUpperCase()}-IMP-${Date.now()}-${rowIdx}` };
+      Object.entries(colMap).forEach(([idxStr, key]) => {
+        const rawVal = row[parseInt(idxStr, 10)];
+        const val = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
+        if (numericKeys.has(key)) {
+          obj[key] = parseFloat(val.replace(/,/g, '')) || 0;
         } else {
-          parsed.push(obj);
+          obj[key] = val;
         }
       });
+      // Validate required
+      const missing = cols.filter(c => c.required && !obj[c.key]);
+      if (missing.length) {
+        errs.push(`الصف ${rowIdx + 2}: الحقل "${missing.map(m => m.label).join('، ')}" مطلوب`);
+      } else {
+        parsed.push(obj);
+      }
+    });
 
-      setErrors(errs);
-      setParsedRows(parsed);
-      if (parsed.length > 0) setStep('preview');
+    setErrors(errs);
+    setParsedRows(parsed);
+    if (parsed.length > 0) setStep('preview');
+  };
+
+  const handleFile = (file: File) => {
+    setFileName(file.name);
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      if (isExcel) {
+        try {
+          const data = new Uint8Array(e.target?.result as ArrayBuffer);
+          const wb = XLSX.read(data, { type: 'array' });
+          const firstSheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '', raw: false }) as string[][];
+          processRows(rows);
+        } catch (err: any) {
+          setErrors([`تعذر قراءة ملف الإكسيل: ${err?.message || err}`]);
+        }
+      } else {
+        const text = e.target?.result as string;
+        processRows(parseCSV(text));
+      }
     };
-    reader.readAsText(file, 'UTF-8');
+    if (isExcel) reader.readAsArrayBuffer(file);
+    else reader.readAsText(file, 'UTF-8');
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -180,6 +223,34 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ importType, onClose
   };
 
   const handleConfirm = () => {
+    if (importType === 'fixedAssets') {
+      const today = new Date().toISOString().split('T')[0];
+      const nowIso = new Date().toISOString();
+      const assets = parsedRows.map((row, idx) => {
+        const methodRaw = String(row.depreciationMethod || '').toLowerCase();
+        const depMethod = methodRaw.includes('متناقص') || methodRaw.includes('declining')
+          ? 'declining_balance'
+          : 'straight_line';
+        return {
+          id: `FA-${Date.now()}-${idx}`,
+          name: row.name,
+          category: row.category || 'آلات ومعدات',
+          purchaseDate: row.purchaseDate || today,
+          purchaseCost: Number(row.purchaseCost) || 0,
+          usefulLifeYears: Number(row.usefulLifeYears) > 0 ? Number(row.usefulLifeYears) : 5,
+          salvageValue: Number(row.salvageValue) || 0,
+          depreciationMethod: depMethod,
+          accumulatedDepreciation: Number(row.accumulatedDepreciation) || 0,
+          status: 'active',
+          notes: row.notes || '',
+          createdAt: nowIso,
+        };
+      });
+      onImport(assets);
+      setStep('done');
+      return;
+    }
+
     let currentCode = 1000;
     if (existingProducts && existingProducts.length > 0) {
       existingProducts.forEach(p => {
@@ -262,9 +333,9 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ importType, onClose
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-sm text-blue-800 space-y-2">
                 <p className="font-bold text-base">📋 تعليمات الاستيراد:</p>
                 <ol className="list-decimal list-inside space-y-1 text-blue-700">
-                  <li>قم بتحميل الملف النموذجي (Template) أولاً</li>
+                  <li>قم بتحميل الملف النموذجي (Template Excel) أولاً</li>
                   <li>قم بملء البيانات في الملف مع الاحتفاظ بترتيب الأعمدة</li>
-                  <li>احفظ الملف بصيغة CSV واسحبه إلى المنطقة أدناه</li>
+                  <li>احفظ الملف بصيغة Excel (.xlsx / .xls) أو CSV واسحبه إلى المنطقة أدناه</li>
                   <li>سيتم استعراض البيانات قبل الحفظ النهائي</li>
                 </ol>
               </div>
@@ -288,7 +359,7 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ importType, onClose
                 className="w-full flex items-center justify-center gap-3 p-3 border-2 border-dashed border-emerald-400 rounded-xl text-emerald-700 font-bold hover:bg-emerald-50 transition-colors"
               >
                 <span className="text-2xl">⬇️</span>
-                تحميل الملف النموذجي (Template CSV)
+                تحميل الملف النموذجي (Template Excel .xlsx)
               </button>
 
               {/* Drop Zone */}
@@ -299,11 +370,11 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ importType, onClose
                 className="border-2 border-dashed border-gray-300 rounded-xl p-10 text-center cursor-pointer hover:border-emerald-400 hover:bg-emerald-50 transition-all"
               >
                 <div className="text-5xl mb-3">📁</div>
-                <p className="text-gray-700 font-bold text-lg">اسحب ملف CSV هنا أو انقر للاختيار</p>
-                <p className="text-gray-400 text-sm mt-1">يدعم ملفات CSV و TXT</p>
+                <p className="text-gray-700 font-bold text-lg">اسحب ملف Excel أو CSV هنا أو انقر للاختيار</p>
+                <p className="text-gray-400 text-sm mt-1">يدعم ملفات .xlsx و .xls و .csv</p>
                 {fileName && <p className="mt-3 text-emerald-700 font-semibold">✅ {fileName}</p>}
               </div>
-              <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.txt" className="hidden" onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
 
               {/* Errors */}
               {errors.length > 0 && (
