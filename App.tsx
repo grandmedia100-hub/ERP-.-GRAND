@@ -410,10 +410,38 @@ const App: React.FC = () => {
     const [partnerTransactions, setPartnerTransactions] = useServerState<any>(initialData.partnerTransactions || [], branchKey('partnerTransactions'), 'partner_transactions', currentBranchId);
     const [expenses, setExpenses] = useServerState<any>(initialData.expenses || [], branchKey('expenses'), 'expenses', currentBranchId);
 
-    // Auto-seed accounts for new branch if empty
+    // Auto-seed accounts for new branch if empty, and ensure Cash/Banks/Wallets are grouped under 1100
     useEffect(() => {
         if (accounts.length === 0 && initialData.accounts && initialData.accounts.length > 0) {
             setAccounts(initialData.accounts.map(a => ({ ...a, branchId: currentBranchId })));
+            return;
+        }
+        if (accounts.length > 0) {
+            const cashBankIds = new Set(['1101', '1102', '1105', '1106', '1107']);
+            const hasGroup1100 = accounts.some((a: any) => a.id === '1100' || a.code === '1100');
+            const needsReparent = accounts.some((a: any) => cashBankIds.has(a.id) && a.parentId === '11');
+            if (!hasGroup1100 || needsReparent) {
+                setAccounts((prev: any[]) => {
+                    const exists1100 = prev.some(a => a.id === '1100' || a.code === '1100');
+                    const updated = prev.map(a =>
+                        cashBankIds.has(a.id) && a.parentId === '11' ? { ...a, parentId: '1100' } : a
+                    );
+                    if (!exists1100) {
+                        updated.push({
+                            id: '1100',
+                            code: '1100',
+                            name: 'النقدية والبنوك والمحافظ',
+                            type: 'مدين',
+                            statementType: 'balance_sheet',
+                            isGroup: true,
+                            parentId: '11',
+                            isSystem: true,
+                            branchId: currentBranchId,
+                        });
+                    }
+                    return updated;
+                });
+            }
         }
     }, [currentBranchId, accounts.length]);
 
