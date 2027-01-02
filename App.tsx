@@ -50,6 +50,7 @@ import {
     syncActiveCompanyInfoMirror,
     saveBranchCompanyInfo,
 } from './utils/companyInfoHelper.ts';
+import { createNewFiscalYearBranch } from './utils/fiscalYearRollover.ts';
 import { syncDocCreatorsFromCloud, backfillCreatorsFromLogs } from './utils/userStamp.ts';
 
 // --- Utility Hooks (Outside Component) ---
@@ -1355,6 +1356,30 @@ const App: React.FC = () => {
                 journalEntries={journalEntries} setJournalEntries={setJournalEntries}
                 accounts={accounts} setAccounts={setAccounts}
                 currentBranchId={currentBranchId}
+                currentBranchName={branches.find(b => b.id === currentBranchId)?.name || (currentBranchId === 'main' ? 'جراند ميديا' : currentBranchId)}
+                onStartNewFiscalYear={async ({ newBranchName, balanceMode, lockSourceYearDate }) => {
+                    const res = await createNewFiscalYearBranch({
+                        sourceBranchId: currentBranchId,
+                        newBranchName,
+                        balanceMode,
+                        lockSourceYearDate,
+                        customers,
+                        suppliers,
+                        products,
+                        accounts,
+                        warehouses,
+                        billsOfMaterials,
+                        salesInvoices,
+                        purchaseInvoices,
+                        customerPayments,
+                        supplierPayments,
+                    });
+                    setBranches(prev => [...prev, { id: res.newBranchId, name: res.newBranchName }]);
+                    setCurrentBranchId(res.newBranchId);
+                    logAction(`بدء سنة مالية جديدة: ${res.newBranchName} (نسخ ${res.counts.customers} عميل، ${res.counts.suppliers} مورد، ${res.counts.products} صنف)`);
+                    showNotification(`✅ تم إنشاء دفتر "${res.newBranchName}" والانتقال إليه بنجاح!`, 'success');
+                    return res;
+                }}
             />;
         }
         if (activePage === 'accountingSettings' && (hasPermission('access_settings') || hasPermission('manage_accounting_settings'))) {

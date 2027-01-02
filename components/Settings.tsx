@@ -71,6 +71,12 @@ interface SettingsProps {
   setAccounts: React.Dispatch<React.SetStateAction<Account[]>>;
   expenses?: any[];
   currentBranchId?: string;
+  currentBranchName?: string;
+  onStartNewFiscalYear?: (opts: {
+    newBranchName: string;
+    balanceMode: 'manual_zero' | 'carry_over';
+    lockSourceYearDate?: string;
+  }) => Promise<{ newBranchId: string; newBranchName: string; counts: Record<string, number> }>;
 }
 
 const Settings: React.FC<SettingsProps> = ({
@@ -95,8 +101,16 @@ const Settings: React.FC<SettingsProps> = ({
   setAccounts,
   expenses = [],
   currentBranchId,
+  currentBranchName = 'الفرع الحالي',
+  onStartNewFiscalYear,
 }) => {
   const activeBranchId = currentBranchId || getActiveBranchId();
+  const [isFiscalRolloverOpen, setIsFiscalRolloverOpen] = useState(false);
+  const [newYearBranchName, setNewYearBranchName] = useState(() => `${currentBranchName} - ${new Date().getFullYear()}`);
+  const [rolloverBalanceMode, setRolloverBalanceMode] = useState<'manual_zero' | 'carry_over'>('manual_zero');
+  const [lockPreviousYear, setLockPreviousYear] = useState(true);
+  const [previousYearLockDate, setPreviousYearLockDate] = useState(() => `${new Date().getFullYear() - 1}-12-31`);
+  const [isRollingOver, setIsRollingOver] = useState(false);
   // --- State for Company Info ---
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>({
     name: '',
@@ -628,7 +642,20 @@ const Settings: React.FC<SettingsProps> = ({
                   />
                 </div>
               </div>
-              <div className="mt-4 text-right">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                {onStartNewFiscalYear && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewYearBranchName(`${currentBranchName} - ${new Date().getFullYear()}`);
+                      setIsFiscalRolloverOpen(true);
+                    }}
+                    className="bg-gradient-to-l from-indigo-600 to-purple-600 text-white font-bold py-2.5 px-5 rounded-xl hover:brightness-110 shadow-md flex items-center gap-2 text-sm"
+                  >
+                    <span>🚀</span>
+                    <span>بدء سنة مالية جديدة (بدون حذف البيانات القديمة)</span>
+                  </button>
+                )}
                 <button onClick={handleSaveSettings} className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 shadow-md">
                   حفظ التاريخ
                 </button>
@@ -1409,6 +1436,127 @@ const Settings: React.FC<SettingsProps> = ({
         isOpen={isConnectionSettingsOpen}
         onClose={() => setIsConnectionSettingsOpen(false)}
       />
+
+      {/* New Fiscal Year Rollover Modal */}
+      {isFiscalRolloverOpen && onStartNewFiscalYear && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl p-6 space-y-5">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-extrabold text-indigo-900 flex items-center gap-2">
+                <span>🚀</span>
+                <span>بدء سنة مالية جديدة (أرشفة العام السابق بأمان)</span>
+              </h3>
+              <button onClick={() => !isRollingOver && setIsFiscalRolloverOpen(false)} className="text-gray-400 hover:text-gray-700 text-2xl leading-none">×</button>
+            </div>
+
+            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 text-xs text-indigo-950 space-y-1.5 leading-relaxed">
+              <div className="font-extrabold">ما الذي سيتم عمله؟</div>
+              <div>✅ <strong>السنة الحالية ({currentBranchName}):</strong> تبقى كما هي بكل فواتيرها وقيودها وسنداتها دون حذف أي سجل، ويمكنك الرجوع إليها في أي وقت من قائمة الدفاتر بالأعلى.</div>
+              <div>✅ <strong>الدفتر الجديد:</strong> ينسخ تلقائياً كل <strong>العملاء ({customers.length})، الموردين ({suppliers.length})، الأصناف ({products.length})، المخازن، قوائم المواد، وشجرة الحسابات ({accounts.length})</strong>.</div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">اسم دفتر / فرع السنة الجديدة</label>
+              <input
+                type="text"
+                value={newYearBranchName}
+                onChange={(e) => setNewYearBranchName(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm font-bold"
+                placeholder="مثال: جراند ميديا - 2027"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-gray-700">أرصدة السنة الجديدة (العملاء / الموردين / المخزون):</label>
+              <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${rolloverBalanceMode === 'manual_zero' ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-gray-200'}`}>
+                <input
+                  type="radio"
+                  name="rolloverMode"
+                  checked={rolloverBalanceMode === 'manual_zero'}
+                  onChange={() => setRolloverBalanceMode('manual_zero')}
+                  className="mt-1"
+                />
+                <div className="text-xs">
+                  <div className="font-extrabold text-gray-900">تصفير الأرصدة لإدخالها يدوياً (موصى به لطلبك)</div>
+                  <div className="text-gray-600 mt-0.5">يبدأ الدفتر الجديد بأرصدة صفرية وتدخل أنت الأرصدة الافتتاحية الجديدة يدوياً من زر «الأرصدة الافتتاحية».</div>
+                </div>
+              </label>
+              <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${rolloverBalanceMode === 'carry_over' ? 'bg-blue-50 border-blue-400' : 'bg-white border-gray-200'}`}>
+                <input
+                  type="radio"
+                  name="rolloverMode"
+                  checked={rolloverBalanceMode === 'carry_over'}
+                  onChange={() => setRolloverBalanceMode('carry_over')}
+                  className="mt-1"
+                />
+                <div className="text-xs">
+                  <div className="font-extrabold text-gray-900">ترحيل أرصدة ختام العام السابق تلقائياً</div>
+                  <div className="text-gray-600 mt-0.5">يحسب صافي أرصدة العملاء والموردين وكميات المخزون الحالية وينقلها كرصيد افتتاحي للسنة الجديدة.</div>
+                </div>
+              </label>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={lockPreviousYear}
+                  onChange={(e) => setLockPreviousYear(e.target.checked)}
+                />
+                <span>قفل دفتر السنة السابقة تلقائياً لحمايته من أي تعديل بالخطأ</span>
+              </label>
+              {lockPreviousYear && (
+                <div className="flex items-center gap-2 pr-5">
+                  <span className="text-xs text-amber-800">تاريخ الإقفال:</span>
+                  <input
+                    type="date"
+                    value={previousYearLockDate}
+                    onChange={(e) => setPreviousYearLockDate(e.target.value)}
+                    className="border border-amber-300 rounded-lg px-2 py-1 text-xs bg-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                disabled={isRollingOver}
+                onClick={() => setIsFiscalRolloverOpen(false)}
+                className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={isRollingOver || !newYearBranchName.trim()}
+                onClick={async () => {
+                  setIsRollingOver(true);
+                  try {
+                    const res = await onStartNewFiscalYear({
+                      newBranchName: newYearBranchName.trim(),
+                      balanceMode: rolloverBalanceMode,
+                      lockSourceYearDate: lockPreviousYear ? previousYearLockDate : undefined,
+                    });
+                    setIsFiscalRolloverOpen(false);
+                    if (rolloverBalanceMode === 'manual_zero') {
+                      setIsOpeningBalancesOpen(true);
+                    }
+                    setSuccessMessage(`تم بدء السنة الجديدة "${res.newBranchName}" بنجاح! يمكنك الآن إدخال الأرصدة الافتتاحية اليدوية.`);
+                  } catch (err: any) {
+                    alert('حدث خطأ أثناء إنشاء السنة الجديدة: ' + (err?.message || err));
+                  } finally {
+                    setIsRollingOver(false);
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow disabled:opacity-50"
+              >
+                {isRollingOver ? '⏳ جاري إنشاء الدفتر ونسخ البيانات...' : '✅ إنشاء والانتقال للسنة الجديدة'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isPrintSettingsOpen && (
         <PrintSettingsModal
