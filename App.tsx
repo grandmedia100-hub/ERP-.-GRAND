@@ -106,6 +106,7 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
     
     const dataRef = useRef(data);
     dataRef.current = data;
+    const lastWriteAtRef = useRef(0);
 
     useEffect(() => {
         try {
@@ -121,6 +122,7 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
         let lastFetchAt = 0;
         const fetchServer = (force: boolean = false) => {
             const now = Date.now();
+            if (now - lastWriteAtRef.current < 5000) return;
             if (!force && now - lastFetchAt < 15000) return;
             lastFetchAt = now;
             const branchQuery = branchId ? `?branch=${encodeURIComponent(branchId)}` : '';
@@ -184,20 +186,30 @@ const useServerState = <T extends { id?: string; branchId?: string }>(
             const nextMap = new Map(next.filter((i: any) => i && i.id).map((i: any) => [i.id, i]));
             const branchQuery = branchId ? `?branch=${encodeURIComponent(branchId)}` : '';
 
+            lastWriteAtRef.current = Date.now();
             next.forEach((item: any) => {
                 if (!item || !item.id) return;
                 const oldItem = prevMap.get(item.id);
                 const payload = { ...item, branchId: item.branchId || branchId };
                 if (!oldItem) {
-                    apiService.request('/api/' + tableName + branchQuery, { method: 'POST', body: JSON.stringify(payload) }).catch(console.error);
+                    apiService.request('/api/' + tableName + branchQuery, { method: 'POST', body: JSON.stringify(payload) }).catch((err) => {
+                        console.error(`Cloud POST failed (${tableName}):`, err);
+                        showNotification(`تعذر حفظ التعديل في السحابة (${tableName}): ${err?.message || err}`, 'error');
+                    });
                 } else if (JSON.stringify(oldItem) !== JSON.stringify(item)) {
-                    apiService.request('/api/' + tableName + '/' + item.id + branchQuery, { method: 'PUT', body: JSON.stringify(payload) }).catch(console.error);
+                    apiService.request('/api/' + tableName + '/' + item.id + branchQuery, { method: 'PUT', body: JSON.stringify(payload) }).catch((err) => {
+                        console.error(`Cloud PUT failed (${tableName}):`, err);
+                        showNotification(`تعذر تحديث السجل في السحابة (${tableName}): ${err?.message || err}`, 'error');
+                    });
                 }
             });
 
             prev.forEach((item: any) => {
                 if (item && item.id && !nextMap.has(item.id)) {
-                    apiService.request('/api/' + tableName + '/' + item.id + branchQuery, { method: 'DELETE' }).catch(console.error);
+                    apiService.request('/api/' + tableName + '/' + item.id + branchQuery, { method: 'DELETE' }).catch((err) => {
+                        console.error(`Cloud DELETE failed (${tableName}):`, err);
+                        showNotification(`تعذر حذف السجل من السحابة (${tableName}): ${err?.message || err}`, 'error');
+                    });
                 }
             });
 
@@ -414,7 +426,16 @@ const App: React.FC = () => {
     // Auto-seed accounts for new branch if empty, and ensure Cash/Banks/Wallets are grouped under 1100
     useEffect(() => {
         if (accounts.length === 0 && initialData.accounts && initialData.accounts.length > 0) {
-            setAccounts(initialData.accounts.map(a => ({ ...a, branchId: currentBranchId })));
+            if (currentBranchId === 'main') {
+                setAccounts(initialData.accounts.map(a => ({ ...a, branchId: currentBranchId })));
+            } else {
+                setAccounts(initialData.accounts.map(a => ({
+                    ...a,
+                    id: `${currentBranchId}_${a.id}`,
+                    parentId: a.parentId ? `${currentBranchId}_${a.parentId}` : null,
+                    branchId: currentBranchId,
+                })));
+            }
             return;
         }
         if (accounts.length > 0) {
